@@ -341,9 +341,14 @@ const MessageBubble: React.FC<{ message: ChatMessage }> = ({ message }) => {
                     <div className="text-xs text-purple-200">
                       {(searchData as { compilation_info?: { total_segments?: number; total_duration?: number } }).compilation_info?.total_segments} segments • {Math.round((searchData as { compilation_info?: { total_segments?: number; total_duration?: number } }).compilation_info?.total_duration || 0)}s total
                     </div>
-                    <div className="text-xs text-gray-400 mt-1 font-mono">
-                      http://localhost:8000{(searchData as { compilation_url?: string }).compilation_url}
-                    </div>
+                    <a 
+                      href={`http://localhost:8000${(searchData as { compilation_url?: string }).compilation_url}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-xs text-blue-400 hover:text-blue-300 mt-1 inline-block underline"
+                    >
+                      View compilation
+                    </a>
                   </div>
                   <div className="flex flex-col sm:flex-row items-stretch sm:items-center space-y-2 sm:space-y-0 sm:space-x-2">
                     <button
