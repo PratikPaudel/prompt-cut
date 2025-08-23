@@ -1,0 +1,20 @@
+{
+  "timestamp": 1755974619.805602,
+  "video_id": "fca92276-e2f9-4538-ad5d-236054732ca5",
+  "audio_path": "temp/fca92276-e2f9-4538-ad5d-236054732ca5_audio.wav",
+  "audio_info": {
+    "channels": 1,
+    "sample_rate": 16000,
+    "frames": 2733639,
+    "duration_sec": 170.8524375
+  },
+  "whisper": {
+    "language": "en",
+    "duration": 159.82,
+    "words_count": 0,
+    "text_sample": ""
+  },
+  "embedding": {
+    "dim": null
+  }
+}

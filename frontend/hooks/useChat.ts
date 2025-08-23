@@ -41,44 +41,122 @@ export const useChat = () => {
     }
   });
 
+  // Create compilation mutation
+  const createCompilationMutation = useMutation({
+    mutationFn: async ({ query, results, videoId }: { query: string; results: any[]; videoId: string }) => {
+      console.log('🎬 createCompilationMutation.mutationFn START');
+      console.log('🎬 Query:', query);
+      console.log('🎬 Results count:', results.length);
+      console.log('🎬 Video ID:', videoId);
+
+      const searchOptions = {
+        minSimilarity: 0.2,
+        limit: results.length,
+        createCompilation: true, // Now we want to create compilation
+        bufferSeconds: 2.0
+      };
+
+      try {
+        const result = await apiService.semanticSearch(videoId, query, searchOptions);
+        console.log('🎬 Compilation API response received:', result);
+        return result;
+      } catch (apiError) {
+        console.error('🎬 Compilation API call failed:', apiError);
+        throw apiError;
+      }
+    },
+    onSuccess: (result) => {
+      console.log('🎬 createCompilationMutation.onSuccess called with:', result);
+      if (result.compilation_url) {
+        toast.success(`🎬 Highlight reel created with ${result.total_results} segments!`);
+
+        // Automatically load the compilation video in the player
+        const { setCurrentVideo } = useVideoStore.getState();
+        const compilationUrl = `http://localhost:8000${result.compilation_url}`;
+        const compilationVideo = {
+          id: 'compilation',
+          filename: `${result.query}_highlights.mp4`,
+          url: compilationUrl,
+          duration: Math.round(result.compilation_info?.total_duration || 0),
+          transcriptStatus: 'complete' as const,
+          createdAt: new Date(),
+          updatedAt: new Date()
+        };
+
+        console.log('🎬 Auto-loading compilation video:', compilationVideo);
+        setCurrentVideo(compilationVideo);
+        toast.success('🎬 Compilation loaded in video player!');
+      }
+    },
+    onError: (error: any) => {
+      console.error('🎬 createCompilationMutation.onError called with:', error);
+      toast.error(error.message || 'Failed to create highlight reel');
+    }
+  });
+
   // Semantic search mutation
   const semanticSearchMutation = useMutation({
     mutationFn: async (query: string) => {
-      console.log('🔍 semanticSearchMutation called with query:', query);
+      console.log('🔍 semanticSearchMutation.mutationFn START');
+      console.log('🔍 Query:', query);
+
       const localVideoId = videoStore.currentVideo?.id;
-      console.log('🔍 Local video ID:', localVideoId);
+      console.log('🔍 Local video ID from store:', localVideoId);
+
       if (!localVideoId) {
+        console.error('🔍 No video selected - throwing error');
         throw new Error('No video selected');
       }
 
-      // Get the Convex video ID from the local video ID
-      console.log('🔍 Getting Convex video ID...');
-      const convexVideoInfo = await apiService.getConvexVideoId(localVideoId);
-      console.log('🔍 Convex video info:', convexVideoInfo);
-      const convexVideoId = convexVideoInfo.convex_video_id;
-
-      if (!convexVideoId) {
-        throw new Error('Video not found in database. Please wait for processing to complete.');
-      }
-
-      console.log('🔍 Calling semantic search API with:', { convexVideoId, query });
-      const result = await apiService.semanticSearch(convexVideoId, query, {
-        minSimilarity: 0.3,
+      const searchOptions = {
+        minSimilarity: 0.2,
         limit: 5,
-        createCompilation: true,
+        createCompilation: true, // Auto-create compilation for every search
         bufferSeconds: 2.0
+      };
+
+      console.log('🔍 About to call apiService.semanticSearch with:', {
+        videoId: localVideoId,
+        query: query,
+        options: searchOptions
       });
-      console.log('🔍 API response:', result);
-      return result;
+
+      try {
+        const result = await apiService.semanticSearch(localVideoId, query, searchOptions);
+        console.log('🔍 API response received:', result);
+        return result;
+      } catch (apiError) {
+        console.error('🔍 API call failed:', apiError);
+        throw apiError;
+      }
     },
     onSuccess: (result) => {
+      console.log('🔍 semanticSearchMutation.onSuccess called with:', result);
       if (result.compilation_url) {
         toast.success(`Found ${result.total_results} matches and created highlight reel!`);
+
+        // Automatically load the compilation video in the player
+        const { setCurrentVideo } = useVideoStore.getState();
+        const compilationUrl = `http://localhost:8000${result.compilation_url}`;
+        const compilationVideo = {
+          id: 'compilation',
+          filename: `${result.query}_highlights.mp4`,
+          url: compilationUrl,
+          duration: Math.round(result.compilation_info?.total_duration || 0),
+          transcriptStatus: 'complete' as const,
+          createdAt: new Date(),
+          updatedAt: new Date()
+        };
+
+        console.log('🔍 Auto-loading compilation video from semantic search:', compilationVideo);
+        setCurrentVideo(compilationVideo);
+        toast.success('🎬 Compilation loaded in video player!');
       } else {
         toast.success(`Found ${result.total_results} semantic matches`);
       }
     },
     onError: (error: any) => {
+      console.error('🔍 semanticSearchMutation.onError called with:', error);
       toast.error(error.message || 'Semantic search failed');
     }
   });
@@ -86,7 +164,28 @@ export const useChat = () => {
   // Process user input
   const processCommand = useCallback(async (input: string) => {
     console.log('🔍 processCommand called with:', input);
-    if (!input.trim()) return;
+    console.log('🔍 Current video state:', {
+      id: videoStore.currentVideo?.id,
+      filename: videoStore.currentVideo?.filename,
+      transcriptStatus: videoStore.currentVideo?.transcriptStatus,
+      hasVideo: !!videoStore.currentVideo,
+      duration: videoStore.currentVideo?.duration,
+      url: videoStore.currentVideo?.url
+    });
+
+    if (!input.trim()) {
+      console.log('🔍 Empty input, returning early');
+      return;
+    }
+
+    if (!videoStore.currentVideo) {
+      console.log('🔍 No current video, showing error');
+      chatStore.addMessage({
+        type: 'error',
+        content: 'Please upload a video first before using search or other commands.'
+      });
+      return;
+    }
 
     // Add user message
     chatStore.addMessage({
@@ -98,33 +197,122 @@ export const useChat = () => {
     console.log('🔍 Processing command, current video:', videoStore.currentVideo?.id);
 
     try {
-      // Check if this looks like a search query
+      // Check if user is responding to a compilation prompt
+      const lastMessage = chatStore.messages[chatStore.messages.length - 1];
+      const isCompilationResponse = lastMessage &&
+        lastMessage.result &&
+        (lastMessage.result as any).action === 'compilation_prompt' &&
+        (/yes|create|make|generate|build/i.test(input) || /highlight|reel|video/i.test(input));
+
+      if (isCompilationResponse) {
+        console.log('🎬 User wants to create compilation!');
+        const compilationData = (lastMessage.result as any).data;
+
+        chatStore.addMessage({
+          type: 'assistant',
+          content: `Creating your highlight reel with ${compilationData.results.length} segments...`
+        });
+
+        try {
+          const result = await createCompilationMutation.mutateAsync({
+            query: compilationData.query,
+            results: compilationData.results,
+            videoId: compilationData.videoId
+          });
+
+          if (result.compilation_url) {
+            chatStore.addMessage({
+              type: 'assistant',
+              content: `🎬 Highlight reel created successfully! You can watch or download it below.`,
+              result: {
+                action: 'video_compilation',
+                data: {
+                  url: result.compilation_url,
+                  segments: result.results,
+                  query: compilationData.query,
+                  compilation_info: result.compilation_info,
+                  original_video_id: compilationData.videoId
+                }
+              } as any
+            });
+          }
+        } catch (error) {
+          console.error('🎬 Compilation creation failed:', error);
+          throw error;
+        }
+
+        return; // Exit early since we handled the compilation request
+      }
+
+      // Check if user is declining compilation
+      const isCompilationDecline = lastMessage &&
+        lastMessage.result &&
+        (lastMessage.result as any).action === 'compilation_prompt' &&
+        (/no|skip|not now|maybe later|cancel/i.test(input));
+
+      if (isCompilationDecline) {
+        console.log('🎬 User declined compilation');
+        chatStore.addMessage({
+          type: 'assistant',
+          content: `No problem! You can always ask me to create a highlight reel later. The search results are still available above.`
+        });
+        return; // Exit early
+      }
+
+      // Check if this looks like a search query - be more flexible
       const searchPatterns = [
-        /find.*where/i,
-        /search.*for/i,
+        /find/i,
+        /search/i,
         /look.*for/i,
         /show.*me/i,
-        /where.*they.*talk.*about/i,
-        /when.*do.*they.*mention/i
+        /where/i,
+        /when/i,
+        /technology/i,
+        /skills/i,
+        /training/i,
+        /talk.*about/i,
+        /mention/i,
+        /discuss/i
       ];
 
       const isSearchQuery = searchPatterns.some(pattern => pattern.test(input));
-      console.log('🔍 Search patterns matched:', isSearchQuery, 'Contains find:', input.toLowerCase().includes('find'));
+      console.log('🔍 Search pattern detection:');
+      console.log('🔍   Input:', input);
+      console.log('🔍   Is search query:', isSearchQuery);
+      console.log('🔍   Matching patterns:', searchPatterns.filter(pattern => pattern.test(input)).map(p => p.toString()));
 
-      if (isSearchQuery || input.toLowerCase().includes('find')) {
+      // For debugging, let's also force search behavior for common queries
+      const forceSearchKeywords = ['technology', 'skills', 'training', 'key', 'important', 'summary', 'find', 'search', 'gpt'];
+      const shouldForceSearch = forceSearchKeywords.some(keyword => input.toLowerCase().includes(keyword));
+
+      // For now, let's treat ALL queries as search queries to bypass OpenAI parsing
+      const finalIsSearch = true; // Always use semantic search to avoid OpenAI quota issues
+
+      console.log('🔍   Should force search:', shouldForceSearch);
+      console.log('🔍   Final decision - is search (forced to true):', finalIsSearch);
+
+      if (finalIsSearch) {
         console.log('🔍 Detected search query, starting semantic search...');
+        console.log('🔍 Video ID for search:', videoStore.currentVideo?.id);
+
         // Use semantic search directly
         chatStore.addMessage({
           type: 'assistant',
           content: `I'll search for "${input}" using semantic search and create a highlight reel...`
         });
 
-        console.log('🔍 Calling semanticSearchMutation...');
-        const result = await semanticSearchMutation.mutateAsync(input);
-        console.log('🔍 Search result:', result);
+        console.log('🔍 About to call semanticSearchMutation.mutateAsync...');
+        let result;
+        try {
+          result = await semanticSearchMutation.mutateAsync(input);
+          console.log('🔍 Search result received:', result);
+        } catch (searchError) {
+          console.error('🔍 Search error:', searchError);
+          throw searchError;
+        }
 
         // Show search results
-        if (result.total_results > 0) {
+        if (result && result.total_results > 0) {
           chatStore.addMessage({
             type: 'system',
             content: result.message,
@@ -142,21 +330,19 @@ export const useChat = () => {
             videoStore.seekTo(result.results[0].start_time);
           }
 
-          // If compilation was created, show it
-          if (result.compilation_url) {
-            chatStore.addMessage({
-              type: 'assistant',
-              content: `🎬 Created a highlight reel with ${result.results.length} segments! You can download it or watch the trimmed video.`,
-              result: {
-                action: 'video_compilation',
-                data: {
-                  url: result.compilation_url,
-                  segments: result.results,
-                  query: input
-                }
-              } as any
-            });
-          }
+          // Ask user if they want to create a highlight reel
+          chatStore.addMessage({
+            type: 'assistant',
+            content: `Found ${result.total_results} matching segments! Would you like me to create a highlight reel video with these clips?`,
+            result: {
+              action: 'compilation_prompt',
+              data: {
+                query: input,
+                results: result.results,
+                videoId: videoStore.currentVideo?.id
+              }
+            } as any
+          });
         } else {
           chatStore.addMessage({
             type: 'system',
@@ -189,11 +375,13 @@ export const useChat = () => {
       }
 
     } catch (error: any) {
+      console.error('🔍 processCommand caught error:', error);
       chatStore.addMessage({
         type: 'error',
         content: error.message || 'Something went wrong. Please try again.'
       });
     } finally {
+      console.log('🔍 processCommand finally block - setting processing to false');
       chatStore.setProcessingCommand(false);
     }
   }, [parseCommandMutation, executeCommandMutation, semanticSearchMutation, chatStore, transcriptStore, videoStore]);
@@ -264,10 +452,12 @@ export const useChat = () => {
     processCommand,
     getSmartSuggestions,
     semanticSearch: semanticSearchMutation.mutateAsync,
+    createCompilation: createCompilationMutation.mutateAsync,
 
     // Loading states
     isParsingCommand: parseCommandMutation.isPending,
     isExecutingCommand: executeCommandMutation.isPending,
     isSearching: semanticSearchMutation.isPending,
+    isCreatingCompilation: createCompilationMutation.isPending,
   };
 };

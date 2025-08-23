@@ -112,16 +112,46 @@ class ApiService {
       bufferSeconds?: number;
     }
   ): Promise<any> {
-    const params = new URLSearchParams({
+    console.log('🔍 ApiService.semanticSearch called');
+    console.log('🔍 Input params:', { videoId, query, options });
+    console.log('🔍 Base URL:', this.baseURL);
+
+    const requestBody = {
       video_id: videoId,
       query: query,
-      min_similarity: (options?.minSimilarity ?? 0.3).toString(),
-      limit: (options?.limit ?? 5).toString(),
-      create_compilation: (options?.createCompilation ?? true).toString(),
-      buffer_seconds: (options?.bufferSeconds ?? 2.0).toString()
-    });
+      min_similarity: options?.minSimilarity ?? 0.2,
+      limit: options?.limit ?? 5,
+      create_compilation: options?.createCompilation ?? true,
+      buffer_seconds: options?.bufferSeconds ?? 2.0
+    };
 
-    return this.client.post(`/api/search/semantic?${params}`);
+    console.log('🔍 Request body prepared:', requestBody);
+    console.log('🔍 Making POST request to /api/search/enhanced...');
+    console.log('🔍 Full URL:', `${this.baseURL}/api/search/enhanced`);
+
+    try {
+      const response = await this.client.post('/api/search/enhanced', requestBody);
+      console.log('🔍 API response received successfully');
+      console.log('🔍 Response data:', response);
+      console.log('🔍 Response type:', typeof response);
+      console.log('🔍 Response keys:', response ? Object.keys(response) : 'no response');
+      return response;
+    } catch (error: any) {
+      console.error('🔍 API request failed with error:', error);
+      console.error('🔍 Error type:', typeof error);
+      console.error('🔍 Error message:', error.message);
+      console.error('🔍 Error response:', error.response?.data);
+      console.error('🔍 Error status:', error.response?.status);
+      console.error('🔍 Error config:', error.config);
+
+      // Re-throw with more context
+      const enhancedError = new Error(
+        error.response?.data?.detail ||
+        error.message ||
+        'Semantic search API call failed'
+      );
+      throw enhancedError;
+    }
   }
 
   async getSearchableVideos(): Promise<any> {

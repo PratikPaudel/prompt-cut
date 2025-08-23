@@ -97,6 +97,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ videoUrl, className = 
     if (!playerRef.current || !isReady) return;
 
     const sourceUrl = currentVideo?.url || videoUrl;
+
     if (sourceUrl) {
       // Set the source
       playerRef.current.src({

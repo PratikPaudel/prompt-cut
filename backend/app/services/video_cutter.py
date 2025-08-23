@@ -5,7 +5,11 @@ from typing import List, Dict, Any, Optional
 import logging
 import ffmpeg
 
+# Set tokenizers parallelism to avoid warnings during subprocess calls
+os.environ['TOKENIZERS_PARALLELISM'] = 'false'
+
 from app.config import settings
+from app.services.convex_client import convex_client
 
 logger = logging.getLogger(__name__)
 
@@ -57,20 +61,129 @@ class VideoCutter:
     
     def _cut_segment_sync(self, video_path: str, start_time: float, duration: float, output_path: str):
         """Synchronous FFmpeg cutting operation."""
-        (
-            ffmpeg
-            .input(video_path, ss=start_time, t=duration)
-            .output(
-                output_path,
-                vcodec='libx264',
-                acodec='aac',
-                preset='fast',
-                crf=23,
-                avoid_negative_ts='make_zero'
-            )
-            .overwrite_output()
-            .run(quiet=True)
-        )
+        try:
+            logger.info(f"🔪 FFMPEG_CUT_SEGMENT")
+            logger.info(f"   Input: {video_path}")
+            logger.info(f"   Output: {output_path}")
+            logger.info(f"   Start Time: {start_time:.3f}s")
+            logger.info(f"   Duration: {duration:.3f}s")
+            logger.info(f"   End Time: {start_time + duration:.3f}s")
+            
+            # Check if input file exists
+            if not os.path.exists(video_path):
+                logger.error(f"❌ Input video file not found: {video_path}")
+                raise FileNotFoundError(f"Input video file not found: {video_path}")
+            
+            # Get input file info
+            input_size = os.path.getsize(video_path)
+            logger.info(f"   Input file size: {input_size / (1024*1024):.1f} MB")
+            
+            # Build and log FFmpeg command
+            # Create temporary paths for separate video and audio
+            temp_video_path = output_path.replace('.mp4', '_video_temp.mp4')
+            temp_audio_path = output_path.replace('.mp4', '_audio_temp.wav')
+            
+            try:
+                # Step 1: Cut video with precise frame seeking (slower but accurate)
+                logger.info(f"   🎥 Cutting video with precise frame seeking...")
+                video_cmd = (
+                    ffmpeg
+                    .input(video_path)
+                    .output(
+                        temp_video_path,
+                        ss=start_time,
+                        t=duration,
+                        vcodec='libx264',
+                        preset='fast',
+                        crf=23,
+                        an=None,  # Remove audio
+                        avoid_negative_ts='make_zero'
+                    )
+                    .overwrite_output()
+                )
+                
+                cmd_args = video_cmd.compile()
+                logger.info(f"   Video FFmpeg command: {' '.join(cmd_args)}")
+                video_cmd.run(quiet=True)
+                
+                # Step 2: Cut audio with precise timing
+                logger.info(f"   🔊 Cutting audio with precise timing...")
+                audio_cmd = (
+                    ffmpeg
+                    .input(video_path)
+                    .output(
+                        temp_audio_path,
+                        ss=start_time,
+                        t=duration,
+                        acodec='pcm_s16le',  # Uncompressed for precision
+                        vn=None,  # Remove video
+                        avoid_negative_ts='make_zero'
+                    )
+                    .overwrite_output()
+                )
+                
+                cmd_args = audio_cmd.compile()
+                logger.info(f"   Audio FFmpeg command: {' '.join(cmd_args)}")
+                audio_cmd.run(quiet=True)
+                
+                # Step 3: Combine video and audio
+                logger.info(f"   🔗 Combining video and audio...")
+                video_input = ffmpeg.input(temp_video_path)
+                audio_input = ffmpeg.input(temp_audio_path)
+                
+                combine_cmd = (
+                    ffmpeg
+                    .output(
+                        video_input,
+                        audio_input,
+                        output_path,
+                        vcodec='copy',  # Copy video stream (already encoded)
+                        acodec='aac',   # Re-encode audio to AAC
+                        shortest=None,  # Match shortest stream
+                        avoid_negative_ts='make_zero'
+                    )
+                    .overwrite_output()
+                )
+                
+                cmd_args = combine_cmd.compile()
+                logger.info(f"   Combine FFmpeg command: {' '.join(cmd_args)}")
+                
+                # Check that temp files exist before combining
+                if not os.path.exists(temp_video_path):
+                    raise RuntimeError(f"Temp video file not found: {temp_video_path}")
+                if not os.path.exists(temp_audio_path):
+                    raise RuntimeError(f"Temp audio file not found: {temp_audio_path}")
+                
+                combine_cmd.run(quiet=True)
+                
+            finally:
+                # Clean up temporary files
+                for temp_file in [temp_video_path, temp_audio_path]:
+                    if os.path.exists(temp_file):
+                        try:
+                            os.remove(temp_file)
+                            logger.info(f"   🗑️ Cleaned up temp file: {os.path.basename(temp_file)}")
+                        except Exception as e:
+                            logger.warning(f"   ⚠️ Could not remove temp file {temp_file}: {e}")
+            
+            logger.info(f"🎬 Three-step FFmpeg process completed")
+            
+            # Check if output was created
+            if os.path.exists(output_path):
+                output_size = os.path.getsize(output_path)
+                logger.info(f"✅ Segment cut successfully")
+                logger.info(f"   Output file size: {output_size / (1024*1024):.1f} MB")
+                logger.info(f"   Size ratio: {(output_size/input_size)*100:.1f}%")
+            else:
+                logger.error(f"❌ Output file was not created: {output_path}")
+                raise RuntimeError(f"FFmpeg did not create output file: {output_path}")
+                
+        except Exception as e:
+            logger.error(f"💥 FFmpeg segment cutting failed: {e}")
+            logger.error(f"   Input: {video_path}")
+            logger.error(f"   Output: {output_path}")
+            logger.error(f"   Start: {start_time:.3f}s, Duration: {duration:.3f}s")
+            raise
     
     async def create_compilation(self, 
                                video_path: str, 
@@ -163,24 +276,38 @@ class VideoCutter:
             raise
     
     def _concatenate_segments(self, segment_paths: List[str], output_path: str):
-        """Concatenate multiple video segments."""
-        # Create input streams
-        inputs = [ffmpeg.input(path) for path in segment_paths]
+        """Concatenate multiple video segments using concat demuxer."""
+        import tempfile
         
-        # Concatenate
-        (
-            ffmpeg
-            .concat(*inputs, v=1, a=1)
-            .output(
-                output_path,
-                vcodec='libx264',
-                acodec='aac',
-                preset='fast',
-                crf=23
+        # Create a temporary file list for concat demuxer
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.txt', delete=False) as f:
+            concat_file = f.name
+            for path in segment_paths:
+                # Use absolute paths and escape single quotes
+                abs_path = os.path.abspath(path)
+                f.write(f"file '{abs_path}'\n")
+        
+        try:
+            # Use concat demuxer (more reliable for complete video files)
+            (
+                ffmpeg
+                .input(concat_file, format='concat', safe=0)
+                .output(
+                    output_path,
+                    vcodec='libx264',
+                    acodec='aac',
+                    preset='fast',
+                    crf=23
+                )
+                .overwrite_output()
+                .run(quiet=True)
             )
-            .overwrite_output()
-            .run(quiet=True)
-        )
+        finally:
+            # Clean up the temporary concat file
+            try:
+                os.remove(concat_file)
+            except OSError:
+                pass
     
     async def create_highlight_reel(self, 
                                   video_path: str, 
@@ -200,36 +327,69 @@ class VideoCutter:
             Dict with compilation info and metadata
         """
         try:
+            logger.info(f"🎬 CREATE_HIGHLIGHT_REEL START")
+            logger.info(f"   Video Path: {video_path}")
+            logger.info(f"   Query: '{query}'")
+            logger.info(f"   Search Results: {len(search_results)}")
+            logger.info(f"   Buffer Seconds: {buffer_seconds}")
+            
             if not search_results:
+                logger.error(f"❌ No search results provided")
                 raise ValueError("No search results provided")
             
             # Prepare segments with buffers and metadata
             segments = []
             total_duration = 0
             
+            logger.info(f"🔧 Processing search results into segments...")
             for i, result in enumerate(search_results):
-                start_time = max(0, result['startTime'] - buffer_seconds)
-                end_time = result['endTime'] + buffer_seconds
+                # Handle both field naming conventions
+                start_time_raw = result.get('startTime') or result.get('start_time')
+                end_time_raw = result.get('endTime') or result.get('end_time')
+                
+                if start_time_raw is None or end_time_raw is None:
+                    logger.error(f"❌ Missing timestamp data in result {i+1}")
+                    logger.error(f"   Result keys: {list(result.keys())}")
+                    logger.error(f"   Result: {result}")
+                    continue
+                
+                # Calculate buffered times
+                start_time = max(0, start_time_raw - buffer_seconds)
+                end_time = end_time_raw + buffer_seconds
                 duration = end_time - start_time
                 
-                segments.append({
+                segment = {
                     'start_time': start_time,
                     'end_time': end_time,
                     'duration': duration,
                     'similarity': result.get('similarity', 0),
                     'text': result.get('text', ''),
-                    'chunk_index': result.get('chunkIndex', i)
-                })
-                
+                    'chunk_index': result.get('chunkIndex') or result.get('chunk_index', i)
+                }
+                segments.append(segment)
                 total_duration += duration
+                
+                # Detailed logging for each segment
+                logger.info(f"   Segment {i+1}:")
+                logger.info(f"     Original: {start_time_raw:.3f}s - {end_time_raw:.3f}s ({end_time_raw - start_time_raw:.3f}s)")
+                logger.info(f"     Buffered: {start_time:.3f}s - {end_time:.3f}s ({duration:.3f}s)")
+                logger.info(f"     Similarity: {segment['similarity']:.4f}")
+                logger.info(f"     Text: {segment['text'][:60]}...")
+            
+            if not segments:
+                logger.error(f"❌ No valid segments created from search results")
+                raise ValueError("No valid segments could be created from search results")
+            
+            logger.info(f"✅ Created {len(segments)} segments, total duration: {total_duration:.1f}s")
             
             # Create compilation
+            logger.info(f"🎬 Creating video compilation...")
             compilation_path = await self.create_compilation(video_path, segments, query)
             
             # Get relative path for serving
             relative_path = os.path.relpath(compilation_path, settings.upload_dir)
             
-            return {
+            result_info = {
                 'compilation_path': compilation_path,
                 'relative_path': relative_path,
                 'url': f"/api/files/compilation/{os.path.basename(compilation_path)}",
@@ -240,8 +400,70 @@ class VideoCutter:
                 'average_similarity': sum(s['similarity'] for s in segments) / len(segments)
             }
             
+            logger.info(f"✅ HIGHLIGHT_REEL_COMPLETE")
+            logger.info(f"   Compilation Path: {compilation_path}")
+            logger.info(f"   URL: {result_info['url']}")
+            logger.info(f"   Total Segments: {result_info['total_segments']}")
+            
+            # Store compilation in Convex for history tracking
+            try:
+                logger.info(f"💾 Storing compilation in Convex database...")
+                
+                # Extract original video ID from the video path
+                # Assume format: /path/to/uploads/{video_id}.mp4
+                video_filename = os.path.basename(video_path)
+                original_video_id = os.path.splitext(video_filename)[0]
+                
+                # Find the Convex video ID for this local video ID
+                try:
+                    from app.services.video_id_mapper import video_id_mapper
+                    video_info = await video_id_mapper.get_video_info_by_any_id(original_video_id)
+                    if video_info:
+                        convex_video_id = video_info['convex_id']
+                    else:
+                        logger.warning(f"Could not find Convex video ID for {original_video_id}")
+                        convex_video_id = original_video_id  # Fallback
+                except Exception as e:
+                    logger.warning(f"Error getting Convex video ID: {e}")
+                    convex_video_id = original_video_id  # Fallback
+                
+                compilation_data = {
+                    "originalVideoId": convex_video_id,
+                    "query": query,
+                    "filename": os.path.basename(compilation_path),
+                    "filePath": compilation_path,
+                    "url": result_info['url'],
+                    "duration": total_duration,
+                    "totalSegments": len(segments),
+                    "averageSimilarity": result_info['average_similarity'],
+                    "segments": [
+                        {
+                            "startTime": s['start_time'],
+                            "endTime": s['end_time'],
+                            "text": s['text'],
+                            "similarity": s['similarity']
+                        } for s in segments
+                    ]
+                }
+                
+                compilation_id = await convex_client.create_compilation(compilation_data)
+                result_info['convex_compilation_id'] = compilation_id
+                logger.info(f"✅ Compilation stored in Convex with ID: {compilation_id}")
+                
+            except Exception as e:
+                logger.error(f"❌ Failed to store compilation in Convex: {e}")
+                # Continue without failing the whole process
+                logger.error(f"   This doesn't affect the video compilation, just history tracking")
+            logger.info(f"   Total Duration: {result_info['total_duration']:.1f}s")
+            logger.info(f"   Average Similarity: {result_info['average_similarity']:.4f}")
+            
+            return result_info
+            
         except Exception as e:
-            logger.error(f"Failed to create highlight reel: {e}")
+            logger.error(f"💥 Failed to create highlight reel: {e}")
+            logger.error(f"   Error type: {type(e).__name__}")
+            import traceback
+            logger.error(f"   Traceback: {traceback.format_exc()}")
             raise
     
     def get_compilation_info(self, compilation_path: str) -> Dict[str, Any]:

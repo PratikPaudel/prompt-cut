@@ -34,4 +34,23 @@ export default defineSchema({
             vectorField: "embedding",
             dimensions: 384
         }),
+
+    compilations: defineTable({
+        originalVideoId: v.id("videos"),
+        query: v.string(),
+        filename: v.string(),
+        filePath: v.string(),
+        url: v.string(),
+        duration: v.number(),
+        totalSegments: v.number(),
+        averageSimilarity: v.number(),
+        createdAt: v.number(),
+        segments: v.array(v.object({
+            startTime: v.number(),
+            endTime: v.number(),
+            text: v.string(),
+            similarity: v.number()
+        }))
+    }).index("by_original_video", ["originalVideoId"])
+        .index("by_created_at", ["createdAt"]),
 });
