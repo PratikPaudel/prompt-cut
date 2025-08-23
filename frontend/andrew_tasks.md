@@ -1,5 +1,6 @@
-- [ ] YCombinator Video
-cut down to 10 minutes
+- [x] YCombinator Video cut down to 10 minutes
+- [x] get some audio tracks in repo
+- [ ] mcp for adding captions to video?
 
 ## Python Cutter
 
