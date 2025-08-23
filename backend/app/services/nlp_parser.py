@@ -1,4 +1,3 @@
-import openai
 import json
 import re
 import logging
@@ -6,6 +5,7 @@ from enum import Enum
 from dataclasses import dataclass
 from typing import Dict, Any, List, Optional
 import asyncio
+from openai import AsyncOpenAI
 
 from app.config import settings
 
@@ -37,7 +37,7 @@ class NLPParser:
     """Natural language parser for video editing commands using OpenAI."""
     
     def __init__(self):
-        self.client = openai.AsyncOpenAI(api_key=settings.openai_api_key)
+        self.client = AsyncOpenAI(api_key=settings.openai_api_key)
         
         # Command patterns for fallback matching
         self.patterns = {

@@ -97,6 +97,7 @@ class EmbeddingsService:
 
 
 # Global embeddings service instance
-embeddings_service = EmbeddingsService()
+# embeddings_service = EmbeddingsService()
+embeddings_service = None  # Temporarily disabled due to initialization issue
 
 
