@@ -2,6 +2,7 @@
 
 import { MainLayout } from '@/components/layout/MainLayout';
 import { VideoPlayer } from '@/components/video/VideoPlayer';
+import { useChat } from '@/hooks/useChat';
 import { apiService } from '@/services/api';
 import { useChatStore } from '@/stores/chatStore';
 import { useVideoStore } from '@/stores/videoStore';
@@ -12,10 +13,8 @@ import {
   Pause,
   Play,
   Plus,
-  Send,
   SkipBack,
   SkipForward,
-  Sparkles,
   Upload,
   Volume2
 } from 'lucide-react';
@@ -24,7 +23,8 @@ import toast from 'react-hot-toast';
 
 export default function Home() {
   const { currentVideo, isPlaying, currentTime, duration, play, pause, seekTo, setCurrentVideo } = useVideoStore();
-  const { messages, addMessage, isProcessingCommand, setProcessingCommand } = useChatStore();
+  const { messages, addMessage, isProcessingCommand } = useChatStore();
+  const { processCommand, isSearching, isCreatingCompilation } = useChat();
   const [prompt, setPrompt] = useState('');
   const [isDragging, setIsDragging] = useState(false);
   const [isDraggingPlayhead, setIsDraggingPlayhead] = useState(false);
@@ -66,45 +66,35 @@ export default function Home() {
   }, [isDraggingPlayhead, currentVideo, duration, seekTo]);
 
   const handleSubmit = async (e: React.FormEvent) => {
+    console.log('🚀 Main page handleSubmit triggered!');
+    console.log('🚀 Prompt:', prompt);
+    console.log('🚀 Current video:', currentVideo?.id);
+    console.log('🚀 Is processing:', isProcessingCommand);
+
     e.preventDefault();
-    if (!prompt.trim() || isProcessingCommand) return;
+    if (!prompt.trim() || isProcessingCommand) {
+      console.log('🚀 Early return - no prompt or already processing');
+      return;
+    }
+
+    if (!currentVideo) {
+      console.log('🚀 No current video, showing error');
+      toast.error('Please upload a video first before using AI commands.');
+      return;
+    }
 
     const userPrompt = prompt.trim();
+    console.log('🚀 Processing user prompt:', userPrompt);
     setPrompt('');
 
-    // Add user message
-    addMessage({
-      type: 'user',
-      content: userPrompt
-    });
-
-    // Process command
-    setProcessingCommand(true);
-
     try {
-      // Simulate processing
-      await new Promise(resolve => setTimeout(resolve, 1500));
-
-      // Add assistant response
-      addMessage({
-        type: 'assistant',
-        content: `I'll help you with: "${userPrompt}"`
-      });
-
-      // Handle specific commands
-      if (userPrompt.toLowerCase().includes('remove filler')) {
-        addMessage({
-          type: 'system',
-          content: '✅ Removed 23 filler words, video is now 15 seconds shorter'
-        });
-      }
-    } catch {
-      addMessage({
-        type: 'error',
-        content: 'Failed to process command. Please try again.'
-      });
-    } finally {
-      setProcessingCommand(false);
+      console.log('🚀 Calling processCommand from useChat hook...');
+      await processCommand(userPrompt);
+      console.log('🚀 processCommand completed successfully');
+    } catch (error: unknown) {
+      console.error('🚀 processCommand failed:', error);
+      const errorMessage = error instanceof Error ? error.message : 'Failed to process command. Please try again.';
+      toast.error(errorMessage);
     }
   };
 
@@ -410,13 +400,12 @@ export default function Home() {
                 {messages.map((message) => (
                   <div
                     key={message.id}
-                    className={`${
-                      message.type === 'user' 
-                        ? 'ml-auto bg-gradient-to-br from-gray-600 to-gray-650 text-white shadow-md' 
-                        : message.type === 'system'
+                    className={`${message.type === 'user'
+                      ? 'ml-auto bg-gradient-to-br from-gray-600 to-gray-650 text-white shadow-md'
+                      : message.type === 'system'
                         ? 'mx-auto bg-green-900/50 text-green-400 border border-green-700'
                         : 'mr-auto bg-gradient-to-br from-gray-700 to-gray-750 text-gray-100 shadow-md'
-                    } px-3 py-2 rounded-lg max-w-[85%] text-sm`}
+                      } px-3 py-2 rounded-lg max-w-[85%] text-sm`}
                   >
                     {message.content}
                   </div>
@@ -445,10 +434,17 @@ export default function Home() {
               />
               <button
                 type="submit"
-                disabled={!prompt.trim() || isProcessingCommand}
+                disabled={!currentVideo || !prompt.trim() || isProcessingCommand || isSearching || isCreatingCompilation}
+                onClick={() => {
+                  console.log('🔘 Main page send button clicked!');
+                  console.log('🔘 Current video:', currentVideo?.id);
+                  console.log('🔘 Prompt:', prompt);
+                  console.log('🔘 Is processing:', isProcessingCommand);
+                  console.log('🔘 Is searching:', isSearching);
+                }}
                 className="absolute right-2 top-1/2 -translate-y-1/2 p-2 bg-gradient-to-br from-gray-600 to-gray-700 hover:from-gray-500 hover:to-gray-600 rounded-full text-gray-200 hover:text-white disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-inner"
               >
-                {isProcessingCommand ? (
+                {(isProcessingCommand || isSearching || isCreatingCompilation) ? (
                   <Loader2 className="w-5 h-5 animate-spin" />
                 ) : (
                   <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">

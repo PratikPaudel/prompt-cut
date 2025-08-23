@@ -1,5 +1,5 @@
+import { EditAction, EditMarker, Video } from '@/types/video';
 import { create } from 'zustand';
-import { Video, EditAction, ExportOptions, EditMarker } from '@/types/video';
 
 interface PlaybackState {
   isPlaying: boolean;
@@ -17,7 +17,7 @@ interface VideoState extends PlaybackState {
   hasUnsavedChanges: boolean;
   isExporting: boolean;
   exportProgress: number;
-  
+
   // Actions
   setCurrentVideo: (video: Video) => void;
   addVideo: (video: Video) => void;
@@ -51,25 +51,27 @@ export const useVideoStore = create<VideoState>((set, get) => ({
   exportProgress: 0,
 
   // Actions
-  setCurrentVideo: (video) => set({ 
-    currentVideo: video, 
-    duration: video.duration,
-    currentTime: 0,
-    editHistory: [],
-    editMarkers: [],
-    hasUnsavedChanges: false
-  }),
+  setCurrentVideo: (video) => {
+    set({
+      currentVideo: video,
+      duration: video.duration,
+      currentTime: 0,
+      editHistory: [],
+      editMarkers: [],
+      hasUnsavedChanges: false
+    });
+  },
 
-  addVideo: (video) => set((state) => ({ 
-    videos: [...state.videos, video] 
+  addVideo: (video) => set((state) => ({
+    videos: [...state.videos, video]
   })),
 
-  updatePlayback: (playbackUpdate) => set((state) => ({ 
-    ...state, 
-    ...playbackUpdate 
+  updatePlayback: (playbackUpdate) => set((state) => ({
+    ...state,
+    ...playbackUpdate
   })),
 
-  addEdit: (edit) => set((state) => ({ 
+  addEdit: (edit) => set((state) => ({
     editHistory: [...state.editHistory, edit],
     hasUnsavedChanges: true
   })),
@@ -93,17 +95,17 @@ export const useVideoStore = create<VideoState>((set, get) => ({
     editMarkers: state.editMarkers.filter(m => m.id !== markerId)
   })),
 
-  setExportProgress: (progress) => set({ 
+  setExportProgress: (progress) => set({
     exportProgress: progress,
     isExporting: progress < 100 && progress > 0
   }),
 
   play: () => set({ isPlaying: true }),
-  
+
   pause: () => set({ isPlaying: false }),
-  
+
   seekTo: (time) => set({ currentTime: time }),
-  
+
   setVolume: (volume) => set({ volume }),
 
   clearState: () => set({

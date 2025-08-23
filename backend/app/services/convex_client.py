@@ -190,6 +190,27 @@ class ConvexClient:
         """Get all embeddings for a video."""
         return await self._call_function("embeddings:getByVideo", {"videoId": video_id})
 
+    # Compilation Functions
+    async def create_compilation(self, compilation_data: Dict[str, Any]) -> str:
+        """Create a new compilation record."""
+        return await self._call_function("compilations:create", compilation_data)
+    
+    async def get_compilation(self, compilation_id: str) -> Dict[str, Any]:
+        """Get compilation by ID."""
+        return await self._call_function("compilations:get", {"compilationId": compilation_id})
+    
+    async def list_compilations(self) -> List[Dict[str, Any]]:
+        """List all compilations."""
+        return await self._call_function("compilations:list")
+    
+    async def list_compilations_by_video(self, video_id: str) -> List[Dict[str, Any]]:
+        """List compilations for a specific video."""
+        return await self._call_function("compilations:listByVideo", {"videoId": video_id})
+    
+    async def get_recent_compilations(self, limit: int = 20) -> List[Dict[str, Any]]:
+        """Get recent compilations for history."""
+        return await self._call_function("compilations:getRecent", {"limit": limit})
+
 
 # Global Convex client instance
 convex_client = ConvexClient()

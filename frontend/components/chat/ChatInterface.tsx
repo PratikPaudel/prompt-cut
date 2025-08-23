@@ -7,6 +7,7 @@ import { useVideoStore } from '@/stores/videoStore';
 import { ChatMessage } from '@/types/chat';
 import { Clock, Download, Loader2, Play, Send, Sparkles } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import toast from 'react-hot-toast';
 
 export const ChatInterface: React.FC = () => {
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -22,6 +23,34 @@ export const ChatInterface: React.FC = () => {
   const { transcript } = useTranscriptStore();
   const { processCommand, isSearching } = useChat();
 
+  // Debug current video state
+  console.log('🎥 ChatInterface render - currentVideo:', currentVideo);
+  console.log('🎥 Video ID:', currentVideo?.id);
+  console.log('🎥 Transcript status:', currentVideo?.transcriptStatus);
+
+  // Add a global test function for debugging
+  useEffect(() => {
+    (window as unknown as Record<string, unknown>).testSemanticSearch = async (query: string = 'technology') => {
+      console.log('🧪 Testing semantic search with query:', query);
+      console.log('🧪 Current video:', currentVideo);
+
+      if (!currentVideo?.id) {
+        console.error('🧪 No video loaded for testing');
+        return;
+      }
+
+      try {
+        console.log('🧪 Calling processCommand...');
+        await processCommand(query);
+        console.log('🧪 processCommand completed');
+      } catch (error) {
+        console.error('🧪 Test failed:', error);
+      }
+    };
+
+    console.log('🧪 Added window.testSemanticSearch() function for debugging');
+  }, [currentVideo, processCommand]);
+
   // Auto-scroll to bottom when new messages arrive
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -33,15 +62,27 @@ export const ChatInterface: React.FC = () => {
   }, [currentVideo, transcript]);
 
   const handleSubmit = useCallback(async (e: React.FormEvent) => {
+    console.log('🚀 FORM SUBMIT TRIGGERED!');
+    console.log('🚀 Input value:', input);
+    console.log('🚀 isProcessingCommand:', isProcessingCommand);
+    console.log('🚀 isSearching:', isSearching);
+    console.log('🚀 currentVideo:', currentVideo?.id);
+
     e.preventDefault();
-    if (!input.trim() || isProcessingCommand || isSearching) return;
+    if (!input.trim() || isProcessingCommand || isSearching) {
+      console.log('🚀 EARLY RETURN - conditions not met');
+      return;
+    }
 
     const userMessage = input.trim();
+    console.log('💬 Chat submit:', userMessage, 'Current video:', currentVideo?.id);
     setInput('');
 
     // Use the real chat processing
+    console.log('🚀 About to call processCommand...');
     await processCommand(userMessage);
-  }, [input, isProcessingCommand, isSearching, processCommand]);
+    console.log('🚀 processCommand completed');
+  }, [input, isProcessingCommand, isSearching, processCommand, currentVideo]);
 
   const handleSuggestionClick = (suggestion: string) => {
     setInput(suggestion);
@@ -120,6 +161,19 @@ export const ChatInterface: React.FC = () => {
           <button
             type="submit"
             disabled={!currentVideo || !input.trim() || isProcessingCommand}
+            onClick={async () => {
+              console.log('🔘 BUTTON CLICKED!');
+              console.log('🔘 Button disabled?', !currentVideo || !input.trim() || isProcessingCommand);
+              console.log('🔘 currentVideo exists?', !!currentVideo);
+              console.log('🔘 input has content?', !!input.trim());
+              console.log('🔘 isProcessingCommand?', isProcessingCommand);
+
+              // Force trigger the search if conditions are met
+              if (currentVideo && input.trim() && !isProcessingCommand) {
+                console.log('🔘 Force triggering handleSubmit...');
+                // Don't prevent default here since we want the form to submit naturally
+              }
+            }}
             className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             {isProcessingCommand ? (
@@ -128,6 +182,26 @@ export const ChatInterface: React.FC = () => {
               <Send className="w-5 h-5" />
             )}
           </button>
+
+          {/* Temporary test button for debugging */}
+          <button
+            type="button"
+            onClick={async () => {
+              console.log('🧪 TEST BUTTON CLICKED!');
+              const testQuery = input.trim() || 'technology';
+              console.log('🧪 Testing with query:', testQuery);
+              try {
+                await processCommand(testQuery);
+                console.log('🧪 Test completed successfully');
+              } catch (error) {
+                console.error('🧪 Test failed:', error);
+              }
+            }}
+            disabled={!currentVideo || isProcessingCommand}
+            className="px-3 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors text-sm"
+          >
+            Test
+          </button>
         </div>
       </form>
     </div>
@@ -135,7 +209,8 @@ export const ChatInterface: React.FC = () => {
 };
 
 const MessageBubble: React.FC<{ message: ChatMessage }> = ({ message }) => {
-  const { seekTo } = useVideoStore();
+  const { seekTo, setCurrentVideo } = useVideoStore();
+  const { processCommand } = useChat();
 
   const getMessageStyle = () => {
     switch (message.type) {
@@ -171,14 +246,56 @@ const MessageBubble: React.FC<{ message: ChatMessage }> = ({ message }) => {
     document.body.removeChild(link);
   };
 
-  // Check if this is a semantic search result
+  // Check message types
   const isSemanticSearch = (message.result as unknown as { action?: string })?.action === 'semantic_search';
+  const isCompilationPrompt = (message.result as unknown as { action?: string })?.action === 'compilation_prompt';
+  const isVideoCompilation = (message.result as unknown as { action?: string })?.action === 'video_compilation';
   const searchData = (message.result as unknown as { data?: Record<string, unknown> })?.data;
+  const compilationData = (message.result as unknown as { data?: Record<string, unknown> })?.data;
+
+  // Debug logging
+  if (isSemanticSearch) {
+    console.log('🎬 Semantic search message detected:', {
+      isSemanticSearch,
+      searchData,
+      compilation_url: searchData?.compilation_url,
+      compilation_info: searchData?.compilation_info
+    });
+  }
 
   return (
     <div className={`flex ${message.type === 'user' ? 'justify-end' : message.type === 'system' || message.type === 'error' ? 'justify-center' : 'justify-start'}`}>
       <div className={`max-w-xs lg:max-w-md px-4 py-2 rounded-lg ${getMessageStyle()}`}>
-        <p className="text-sm whitespace-pre-wrap">{message.content}</p>
+        <p className="text-sm whitespace-pre-wrap" dangerouslySetInnerHTML={{ __html: message.content }}></p>
+
+        {/* Compilation Prompt Buttons */}
+        {isCompilationPrompt && compilationData && (
+          <div className="mt-3 space-y-2">
+            <div className="flex gap-2">
+              <button
+                onClick={() => {
+                  // Simulate user typing "yes"
+                  processCommand('yes');
+                }}
+                className="flex-1 px-4 py-2 bg-green-600 hover:bg-green-700 rounded-lg text-sm font-medium transition-colors"
+              >
+                ✅ Yes, create highlight reel
+              </button>
+              <button
+                onClick={() => {
+                  // Simulate user typing "no"
+                  processCommand('no');
+                }}
+                className="flex-1 px-4 py-2 bg-gray-600 hover:bg-gray-700 rounded-lg text-sm font-medium transition-colors"
+              >
+                ❌ No, just show results
+              </button>
+            </div>
+            <div className="text-xs text-gray-400 text-center">
+              Found {(compilationData as { results?: Array<unknown> })?.results?.length || 0} segments for &quot;{(compilationData as { query?: string })?.query}&quot;
+            </div>
+          </div>
+        )}
 
         {/* Semantic Search Results */}
         {isSemanticSearch && searchData && (
@@ -219,25 +336,94 @@ const MessageBubble: React.FC<{ message: ChatMessage }> = ({ message }) => {
                 <div className="flex items-center justify-between">
                   <div>
                     <div className="text-sm font-semibold text-purple-300 mb-1">
-                      🎬 Highlight Reel Created
+                      🎬 Now Playing in Video Player
                     </div>
                     <div className="text-xs text-purple-200">
                       {(searchData as { compilation_info?: { total_segments?: number; total_duration?: number } }).compilation_info?.total_segments} segments • {Math.round((searchData as { compilation_info?: { total_segments?: number; total_duration?: number } }).compilation_info?.total_duration || 0)}s total
                     </div>
+                    <div className="text-xs text-gray-400 mt-1 font-mono">
+                      http://localhost:8000{(searchData as { compilation_url?: string }).compilation_url}
+                    </div>
                   </div>
-                  <button
-                    onClick={() => handleDownload(
-                      `http://localhost:8000${(searchData as { compilation_url?: string }).compilation_url}`,
-                      `${(searchData as { query?: string }).query}_highlights.mp4`
-                    )}
-                    className="flex items-center space-x-1 px-3 py-2 bg-purple-600 hover:bg-purple-700 rounded text-sm transition-colors"
-                  >
-                    <Download className="w-4 h-4" />
-                    <span>Download</span>
-                  </button>
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center space-y-2 sm:space-y-0 sm:space-x-2">
+                    <button
+                      onClick={() => {
+                        const compilationUrl = `http://localhost:8000${(searchData as { compilation_url?: string }).compilation_url}`;
+                        navigator.clipboard.writeText(compilationUrl);
+                        toast.success('📋 Video URL copied to clipboard!');
+                      }}
+                      className="flex items-center justify-center space-x-1 px-3 py-2 bg-gray-600 hover:bg-gray-700 rounded text-sm transition-colors"
+                      title="Copy video URL to clipboard"
+                    >
+                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                      </svg>
+                      <span>Copy URL</span>
+                    </button>
+                    <button
+                      onClick={() => handleDownload(
+                        `http://localhost:8000${(searchData as { compilation_url?: string }).compilation_url}`,
+                        `${(searchData as { query?: string }).query}_highlights.mp4`
+                      )}
+                      className="flex items-center justify-center space-x-1 px-3 py-2 bg-green-600 hover:bg-green-700 rounded text-sm font-medium transition-colors"
+                      title="Download compilation video"
+                    >
+                      <Download className="w-4 h-4" />
+                      <span>Download Video</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
+          </div>
+        )}
+
+        {/* Video Compilation Results */}
+        {isVideoCompilation && compilationData && (
+          <div className="mt-3 bg-purple-900/50 border border-purple-600 rounded-lg p-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-sm font-semibold text-purple-300 mb-1">
+                  🎬 Highlight Reel Ready
+                </div>
+                <div className="text-xs text-purple-200">
+                  Query: &quot;{(compilationData as { query?: string })?.query}&quot; •
+                  {(compilationData as { compilation_info?: { total_segments?: number; total_duration?: number } })?.compilation_info?.total_segments} segments •
+                  {Math.round((compilationData as { compilation_info?: { total_segments?: number; total_duration?: number } })?.compilation_info?.total_duration || 0)}s total
+                </div>
+              </div>
+              <div className="flex items-center space-x-2">
+                <button
+                  onClick={() => {
+                    const compilationUrl = `http://localhost:8000${(compilationData as { url?: string })?.url}`;
+                    // Load compilation in the main video player
+                    setCurrentVideo({
+                      id: `compilation-${Date.now()}`,
+                      filename: `${(compilationData as { query?: string })?.query}_highlights.mp4`,
+                      url: compilationUrl,
+                      duration: Math.round((compilationData as { compilation_info?: { total_duration?: number } })?.compilation_info?.total_duration || 0),
+                      transcriptStatus: 'complete',
+                      createdAt: new Date(),
+                      updatedAt: new Date()
+                    });
+                  }}
+                  className="flex items-center space-x-1 px-3 py-2 bg-green-600 hover:bg-green-700 rounded text-sm transition-colors"
+                >
+                  <Play className="w-4 h-4" />
+                  <span>Load in Player</span>
+                </button>
+                <button
+                  onClick={() => handleDownload(
+                    `http://localhost:8000${(compilationData as { url?: string })?.url}`,
+                    `${(compilationData as { query?: string })?.query}_highlights.mp4`
+                  )}
+                  className="flex items-center space-x-1 px-3 py-2 bg-purple-600 hover:bg-purple-700 rounded text-sm transition-colors"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Download</span>
+                </button>
+              </div>
+            </div>
           </div>
         )}
 
