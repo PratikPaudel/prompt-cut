@@ -24,3 +24,13 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+/* Custom gray shades for stylish gradients */
+.from-gray-650 { --tw-gradient-from: rgb(55 65 81); }
+.to-gray-650 { --tw-gradient-to: rgb(55 65 81); }
+.from-gray-750 { --tw-gradient-from: rgb(45 55 72); }
+.to-gray-750 { --tw-gradient-to: rgb(45 55 72); }
+.from-gray-850 { --tw-gradient-from: rgb(25 35 50); }
+.to-gray-850 { --tw-gradient-to: rgb(25 35 50); }
+.bg-gray-750 { background-color: rgb(45 55 72); }
+.bg-gray-850 { background-color: rgb(25 35 50); }

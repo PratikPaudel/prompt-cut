@@ -200,7 +200,7 @@ export default function Home() {
                 <button
                   onClick={() => fileInputRef.current?.click()}
                   disabled={isUploading}
-                  className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors inline-flex items-center gap-2"
+                  className="px-4 py-2 bg-gradient-to-br from-gray-600 to-gray-700 text-white rounded-lg hover:from-gray-500 hover:to-gray-600 disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-lg inline-flex items-center gap-2"
                 >
                   {isUploading ? (
                     <>
@@ -230,23 +230,23 @@ export default function Home() {
 
             {/* Video Controls Overlay */}
             {currentVideo && (
-              <div className="absolute bottom-4 left-4 right-4 bg-gray-900/90 backdrop-blur rounded-lg p-3">
+              <div className="absolute bottom-4 left-4 right-4 bg-gradient-to-r from-gray-900/95 to-gray-800/95 backdrop-blur-md rounded-lg p-3 shadow-2xl border border-gray-700">
                 <div className="flex items-center gap-3">
                   <button
                     onClick={() => isPlaying ? pause() : play()}
-                    className="text-white hover:text-blue-400 transition-colors"
+                    className="text-white hover:text-gray-400 transition-colors"
                   >
                     {isPlaying ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5" />}
                   </button>
                   <button
                     onClick={() => seekTo(Math.max(0, currentTime - 10))}
-                    className="text-white hover:text-blue-400 transition-colors"
+                    className="text-white hover:text-gray-400 transition-colors"
                   >
                     <SkipBack className="w-5 h-5" />
                   </button>
                   <button
                     onClick={() => seekTo(Math.min(duration, currentTime + 10))}
-                    className="text-white hover:text-blue-400 transition-colors"
+                    className="text-white hover:text-gray-400 transition-colors"
                   >
                     <SkipForward className="w-5 h-5" />
                   </button>
@@ -263,16 +263,16 @@ export default function Home() {
                       }}
                     >
                       <div
-                        className="absolute top-0 left-0 h-full bg-blue-500 rounded-full pointer-events-none"
+                        className="absolute top-0 left-0 h-full bg-gray-500 rounded-full pointer-events-none"
                         style={{ width: duration > 0 ? `${(currentTime / duration) * 100}%` : '0%' }}
                       />
                     </div>
                     <span className="text-xs text-gray-400">{formatTime(duration)}</span>
                   </div>
-                  <button className="text-white hover:text-blue-400 transition-colors">
+                  <button className="text-white hover:text-gray-400 transition-colors">
                     <Volume2 className="w-5 h-5" />
                   </button>
-                  <button className="text-white hover:text-blue-400 transition-colors">
+                  <button className="text-white hover:text-gray-400 transition-colors">
                     <Maximize2 className="w-5 h-5" />
                   </button>
                 </div>
@@ -281,7 +281,7 @@ export default function Home() {
           </div>
 
           {/* Timeline Track Editor */}
-          <div className="h-48 bg-gray-900 border-t border-gray-800 p-4">
+          <div className="h-48 bg-gradient-to-b from-gray-900 to-gray-950 border-t border-gray-800 p-4">
             <div className="flex items-center gap-3 mb-3">
               <span className="text-sm text-gray-400">Timeline</span>
               <button className="text-gray-400 hover:text-white transition-colors">
@@ -320,7 +320,7 @@ export default function Home() {
               {currentVideo ? (
                 <div className="relative h-full">
                   {/* Track content */}
-                  <div className="absolute inset-0 bg-gradient-to-r from-blue-600/20 to-purple-600/20" />
+                  <div className="absolute inset-0 bg-gradient-to-r from-gray-600/20 to-gray-500/20" />
 
                   {/* Hover indicator */}
                   {timelineHoverX !== null && !isDraggingPlayhead && (
@@ -348,7 +348,7 @@ export default function Home() {
                     {Array.from({ length: 50 }).map((_, i) => (
                       <div
                         key={i}
-                        className="flex-1 bg-blue-500/30 rounded-t"
+                        className="flex-1 bg-gray-500/30 rounded-t"
                         style={{ height: `${Math.random() * 100}%` }}
                       />
                     ))}
@@ -380,20 +380,18 @@ export default function Home() {
         </div>
 
         {/* AI Assistant Panel */}
-        <div className="w-[400px] flex flex-col border-l border-gray-800 bg-gray-900">
+        <div className="w-[400px] flex flex-col border-l border-gray-800 bg-gradient-to-b from-gray-900 to-gray-950">
           {/* Header */}
-          <div className="p-4 border-b border-gray-800">
-            <h2 className="text-lg font-semibold text-white flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-blue-500" />
-              AI Assistant
+          <div className="p-4 border-b border-gray-800 bg-gradient-to-r from-gray-800 to-gray-850">
+            <h2 className="text-lg font-semibold text-white">
+              Prompt-Cut
             </h2>
           </div>
 
           {/* Messages */}
-          <div className="flex-1 overflow-y-auto p-4">
+          <div className="flex-1 overflow-y-auto p-4 bg-gray-900/50">
             {messages.length === 0 ? (
               <div className="text-center py-8">
-                <Sparkles className="w-12 h-12 text-blue-500 mx-auto mb-4" />
                 <p className="text-gray-400 mb-4">
                   I can help you edit your video with natural language
                 </p>
@@ -412,18 +410,19 @@ export default function Home() {
                 {messages.map((message) => (
                   <div
                     key={message.id}
-                    className={`${message.type === 'user'
-                      ? 'ml-auto bg-blue-600 text-white'
-                      : message.type === 'system'
+                    className={`${
+                      message.type === 'user' 
+                        ? 'ml-auto bg-gradient-to-br from-gray-600 to-gray-650 text-white shadow-md' 
+                        : message.type === 'system'
                         ? 'mx-auto bg-green-900/50 text-green-400 border border-green-700'
-                        : 'mr-auto bg-gray-800 text-gray-100'
-                      } px-3 py-2 rounded-lg max-w-[85%] text-sm`}
+                        : 'mr-auto bg-gradient-to-br from-gray-700 to-gray-750 text-gray-100 shadow-md'
+                    } px-3 py-2 rounded-lg max-w-[85%] text-sm`}
                   >
                     {message.content}
                   </div>
                 ))}
                 {isProcessingCommand && (
-                  <div className="mr-auto bg-gray-800 text-gray-100 px-3 py-2 rounded-lg max-w-[85%] text-sm flex items-center gap-2">
+                  <div className="mr-auto bg-gradient-to-br from-gray-700 to-gray-750 text-gray-100 px-3 py-2 rounded-lg max-w-[85%] text-sm flex items-center gap-2 shadow-md">
                     <Loader2 className="w-3 h-3 animate-spin" />
                     Processing...
                   </div>
@@ -434,25 +433,27 @@ export default function Home() {
           </div>
 
           {/* Input Area */}
-          <form onSubmit={handleSubmit} className="p-4 border-t border-gray-800">
-            <div className="flex gap-2">
+          <form onSubmit={handleSubmit} className="p-4">
+            <div className="relative">
               <input
                 type="text"
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
                 placeholder="Ask AI to edit your video..."
                 disabled={isProcessingCommand}
-                className="flex-1 px-3 py-2 bg-gray-800 text-white rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50 placeholder-gray-500 text-sm"
+                className="w-full px-6 py-4 pr-14 bg-gradient-to-r from-gray-700 to-gray-750 text-white rounded-full focus:outline-none focus:ring-2 focus:ring-gray-500 disabled:opacity-50 placeholder-gray-400 text-base shadow-lg border border-gray-600"
               />
               <button
                 type="submit"
                 disabled={!prompt.trim() || isProcessingCommand}
-                className="px-3 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-2 bg-gradient-to-br from-gray-600 to-gray-700 hover:from-gray-500 hover:to-gray-600 rounded-full text-gray-200 hover:text-white disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-inner"
               >
                 {isProcessingCommand ? (
                   <Loader2 className="w-5 h-5 animate-spin" />
                 ) : (
-                  <Send className="w-5 h-5" />
+                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 11l5-5m0 0l5 5m-5-5v12" />
+                  </svg>
                 )}
               </button>
             </div>
