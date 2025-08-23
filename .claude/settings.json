@@ -1,0 +1,23 @@
+{
+  "permissions": {
+    "allow": [
+      "Read",
+      "Write",
+      "Edit",
+      "Grep",
+      "Glob",
+      "LS",
+      "ls",
+      "Bash(ffmpeg*)",
+      "Bash(ffprobe*)",
+      "Bash(cat*)",
+      "Bash(grep*)",
+      "Bash(ls*)",
+      "Bash(head*)",
+      "Bash(tail*)",
+      "Bash(echo*)",
+      "Bash(pwd*)",
+      "Bash(realpath*)"
+    ]
+  }
+}

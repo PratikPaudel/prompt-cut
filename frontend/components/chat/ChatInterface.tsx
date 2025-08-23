@@ -332,25 +332,26 @@ const MessageBubble: React.FC<{ message: ChatMessage }> = ({ message }) => {
 
             {/* Video Compilation */}
             {(searchData as { compilation_url?: string }).compilation_url && (
-              <div className="mt-3 bg-purple-900/50 border border-purple-600 rounded-lg p-3">
-                <div className="flex items-center justify-between">
-                  <div>
+              <div className="mt-3 bg-purple-900/50 border border-purple-600 rounded-lg p-3 overflow-hidden">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0 max-w-[60%]">
                     <div className="text-sm font-semibold text-purple-300 mb-1">
                       🎬 Now Playing in Video Player
                     </div>
-                    <div className="text-xs text-purple-200">
+                    <div className="text-xs text-purple-200 truncate">
                       {(searchData as { compilation_info?: { total_segments?: number; total_duration?: number } }).compilation_info?.total_segments} segments • {Math.round((searchData as { compilation_info?: { total_segments?: number; total_duration?: number } }).compilation_info?.total_duration || 0)}s total
                     </div>
                     <a 
                       href={`http://localhost:8000${(searchData as { compilation_url?: string }).compilation_url}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-xs text-blue-400 hover:text-blue-300 mt-1 inline-block underline"
+                      className="text-xs text-blue-400 hover:text-blue-300 mt-1 inline-block underline truncate max-w-full"
+                      title={`http://localhost:8000${(searchData as { compilation_url?: string }).compilation_url}`}
                     >
                       View compilation
                     </a>
                   </div>
-                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center space-y-2 sm:space-y-0 sm:space-x-2">
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center space-y-2 sm:space-y-0 sm:space-x-2 flex-shrink-0">
                     <button
                       onClick={() => {
                         const compilationUrl = `http://localhost:8000${(searchData as { compilation_url?: string }).compilation_url}`;
