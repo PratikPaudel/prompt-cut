@@ -7,6 +7,7 @@ import { useVideoStore } from '@/stores/videoStore';
 import { ChatMessage } from '@/types/chat';
 import { Clock, Download, Loader2, Play, Send, Sparkles } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import toast from 'react-hot-toast';
 
 export const ChatInterface: React.FC = () => {
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -252,10 +253,20 @@ const MessageBubble: React.FC<{ message: ChatMessage }> = ({ message }) => {
   const searchData = (message.result as unknown as { data?: Record<string, unknown> })?.data;
   const compilationData = (message.result as unknown as { data?: Record<string, unknown> })?.data;
 
+  // Debug logging
+  if (isSemanticSearch) {
+    console.log('🎬 Semantic search message detected:', {
+      isSemanticSearch,
+      searchData,
+      compilation_url: searchData?.compilation_url,
+      compilation_info: searchData?.compilation_info
+    });
+  }
+
   return (
     <div className={`flex ${message.type === 'user' ? 'justify-end' : message.type === 'system' || message.type === 'error' ? 'justify-center' : 'justify-start'}`}>
       <div className={`max-w-xs lg:max-w-md px-4 py-2 rounded-lg ${getMessageStyle()}`}>
-        <p className="text-sm whitespace-pre-wrap">{message.content}</p>
+        <p className="text-sm whitespace-pre-wrap" dangerouslySetInnerHTML={{ __html: message.content }}></p>
 
         {/* Compilation Prompt Buttons */}
         {isCompilationPrompt && compilationData && (
@@ -325,43 +336,40 @@ const MessageBubble: React.FC<{ message: ChatMessage }> = ({ message }) => {
                 <div className="flex items-center justify-between">
                   <div>
                     <div className="text-sm font-semibold text-purple-300 mb-1">
-                      🎬 Highlight Reel Created
+                      🎬 Now Playing in Video Player
                     </div>
                     <div className="text-xs text-purple-200">
                       {(searchData as { compilation_info?: { total_segments?: number; total_duration?: number } }).compilation_info?.total_segments} segments • {Math.round((searchData as { compilation_info?: { total_segments?: number; total_duration?: number } }).compilation_info?.total_duration || 0)}s total
                     </div>
+                    <div className="text-xs text-gray-400 mt-1 font-mono">
+                      http://localhost:8000{(searchData as { compilation_url?: string }).compilation_url}
+                    </div>
                   </div>
-                  <div className="flex items-center space-x-2">
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center space-y-2 sm:space-y-0 sm:space-x-2">
                     <button
                       onClick={() => {
                         const compilationUrl = `http://localhost:8000${(searchData as { compilation_url?: string }).compilation_url}`;
-
-                        // Create a new video object for the compilation
-                        const { setCurrentVideo } = useVideoStore.getState();
-                        setCurrentVideo({
-                          id: 'compilation',
-                          filename: `${(searchData as { query?: string }).query}_highlights.mp4`,
-                          url: compilationUrl,
-                          duration: Math.round((searchData as { compilation_info?: { total_segments?: number; total_duration?: number } }).compilation_info?.total_duration || 0),
-                          transcriptStatus: 'complete',
-                          createdAt: new Date(),
-                          updatedAt: new Date()
-                        });
+                        navigator.clipboard.writeText(compilationUrl);
+                        toast.success('📋 Video URL copied to clipboard!');
                       }}
-                      className="flex items-center space-x-1 px-3 py-2 bg-blue-600 hover:bg-blue-700 rounded text-sm transition-colors"
+                      className="flex items-center justify-center space-x-1 px-3 py-2 bg-gray-600 hover:bg-gray-700 rounded text-sm transition-colors"
+                      title="Copy video URL to clipboard"
                     >
-                      <Play className="w-4 h-4" />
-                      <span>Play</span>
+                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                      </svg>
+                      <span>Copy URL</span>
                     </button>
                     <button
                       onClick={() => handleDownload(
                         `http://localhost:8000${(searchData as { compilation_url?: string }).compilation_url}`,
                         `${(searchData as { query?: string }).query}_highlights.mp4`
                       )}
-                      className="flex items-center space-x-1 px-3 py-2 bg-purple-600 hover:bg-purple-700 rounded text-sm transition-colors"
+                      className="flex items-center justify-center space-x-1 px-3 py-2 bg-green-600 hover:bg-green-700 rounded text-sm font-medium transition-colors"
+                      title="Download compilation video"
                     >
                       <Download className="w-4 h-4" />
-                      <span>Download</span>
+                      <span>Download Video</span>
                     </button>
                   </div>
                 </div>

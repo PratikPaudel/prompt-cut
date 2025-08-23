@@ -86,6 +86,8 @@ export const useChat = () => {
         console.log('🎬 Auto-loading compilation video:', compilationVideo);
         setCurrentVideo(compilationVideo);
         toast.success('🎬 Compilation loaded in video player!');
+      } else {
+        toast('💡 Compilation not created - showing individual results');
       }
     },
     onError: (error: any) => {
@@ -153,6 +155,7 @@ export const useChat = () => {
         toast.success('🎬 Compilation loaded in video player!');
       } else {
         toast.success(`Found ${result.total_results} semantic matches`);
+        toast('💡 Compilation not created - showing individual results');
       }
     },
     onError: (error: any) => {
@@ -330,18 +333,32 @@ export const useChat = () => {
             videoStore.seekTo(result.results[0].start_time);
           }
 
-          // Ask user if they want to create a highlight reel
+          // Show results with download option
+          console.log('🔍 Adding message with compilation data:', {
+            compilation_url: result.compilation_url,
+            compilation_info: result.compilation_info,
+            total_results: result.total_results
+          });
+
           chatStore.addMessage({
             type: 'assistant',
-            content: `Found ${result.total_results} matching segments! Would you like me to create a highlight reel video with these clips?`,
+            content: `Found ${result.total_results} matching segments! The highlight reel is now playing in the video player above.`,
             result: {
-              action: 'compilation_prompt',
+              action: 'semantic_search',
               data: {
                 query: input,
                 results: result.results,
+                compilation_url: result.compilation_url,
+                compilation_info: result.compilation_info,
                 videoId: videoStore.currentVideo?.id
               }
             } as any
+          });
+
+          // Add a separate message with the download link
+          chatStore.addMessage({
+            type: 'assistant',
+            content: `📥 Download Link: http://localhost:8000${result.compilation_url}`
           });
         } else {
           chatStore.addMessage({

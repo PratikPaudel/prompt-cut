@@ -342,15 +342,48 @@ class VideoCutter:
             total_duration = 0
             
             logger.info(f"🔧 Processing search results into segments...")
+            logger.info(f"   Total search results received: {len(search_results)}")
+            
             for i, result in enumerate(search_results):
-                # Handle both field naming conventions
-                start_time_raw = result.get('startTime') or result.get('start_time')
-                end_time_raw = result.get('endTime') or result.get('end_time')
+                logger.info(f"   Processing result {i+1}:")
+                logger.info(f"     Keys: {list(result.keys())}")
+                logger.info(f"     Full result: {result}")
+                
+                # Handle both field naming conventions (be careful with 0 values!)
+                start_time_raw = result.get('startTime') if result.get('startTime') is not None else result.get('start_time')
+                end_time_raw = result.get('endTime') if result.get('endTime') is not None else result.get('end_time')
+                
+                logger.info(f"     start_time_raw: {start_time_raw}")
+                logger.info(f"     end_time_raw: {end_time_raw}")
+                
+                # If standard fields don't work, try alternative approaches
+                if start_time_raw is None or end_time_raw is None:
+                    # Try other possible field names (careful with 0 values!)
+                    if start_time_raw is None:
+                        start_time_raw = result.get('start') if result.get('start') is not None else (
+                            result.get('startTime') if result.get('startTime') is not None else result.get('start_time')
+                        )
+                    if end_time_raw is None:
+                        end_time_raw = result.get('end') if result.get('end') is not None else (
+                            result.get('endTime') if result.get('endTime') is not None else result.get('end_time')
+                        )
+                    
+                    logger.info(f"     Trying alternative fields - start_time_raw: {start_time_raw}, end_time_raw: {end_time_raw}")
                 
                 if start_time_raw is None or end_time_raw is None:
                     logger.error(f"❌ Missing timestamp data in result {i+1}")
                     logger.error(f"   Result keys: {list(result.keys())}")
                     logger.error(f"   Result: {result}")
+                    continue
+                
+                # Ensure they are numbers
+                try:
+                    start_time_raw = float(start_time_raw)
+                    end_time_raw = float(end_time_raw)
+                except (ValueError, TypeError) as e:
+                    logger.error(f"❌ Invalid timestamp format in result {i+1}: {e}")
+                    logger.error(f"   start_time_raw: {start_time_raw} (type: {type(start_time_raw)})")
+                    logger.error(f"   end_time_raw: {end_time_raw} (type: {type(end_time_raw)})")
                     continue
                 
                 # Calculate buffered times
