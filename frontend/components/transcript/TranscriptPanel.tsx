@@ -1,16 +1,16 @@
 'use client';
 
-import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { useTranscriptStore } from '@/stores/transcriptStore';
 import { useVideoStore } from '@/stores/videoStore';
-import { TranscriptWord, TextSelection } from '@/types/transcript';
+import { TranscriptWord } from '@/types/transcript';
 import { Search, X } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 export const TranscriptPanel: React.FC = () => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [isSelecting, setIsSelecting] = useState(false);
   const [searchInput, setSearchInput] = useState('');
-  
+
   const {
     transcript,
     currentWord,
@@ -24,7 +24,7 @@ export const TranscriptPanel: React.FC = () => {
     navigateSearchResult,
     clearSearch
   } = useTranscriptStore();
-  
+
   const { seekTo } = useVideoStore();
 
   // Auto-scroll to current word
@@ -37,7 +37,7 @@ export const TranscriptPanel: React.FC = () => {
         const wordBottom = wordTop + wordElement.offsetHeight;
         const containerTop = container.scrollTop;
         const containerBottom = containerTop + container.clientHeight;
-        
+
         if (wordTop < containerTop || wordBottom > containerBottom) {
           wordElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }
@@ -59,15 +59,15 @@ export const TranscriptPanel: React.FC = () => {
       const range = selection.getRangeAt(0);
       const startElement = range.startContainer.parentElement;
       const endElement = range.endContainer.parentElement;
-      
+
       if (startElement && endElement) {
         const startWordId = startElement.getAttribute('data-word-id');
         const endWordId = endElement.getAttribute('data-word-id');
-        
+
         if (startWordId && endWordId) {
           const startWord = transcript.find(w => w.id === startWordId);
           const endWord = transcript.find(w => w.id === endWordId);
-          
+
           if (startWord && endWord) {
             selectWordRange(startWord, endWord);
           }
@@ -117,7 +117,7 @@ export const TranscriptPanel: React.FC = () => {
   }, [currentSearchIndex, searchResults, seekTo]);
 
   // Handle context menu
-  const handleContextMenu = useCallback((e: React.MouseEvent, word: TranscriptWord) => {
+  const handleContextMenu = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
     // Could show a custom context menu here
   }, []);
@@ -127,9 +127,9 @@ export const TranscriptPanel: React.FC = () => {
     const isCurrentWord = currentWord?.id === word.id;
     const isSelected = selectedWords.some(w => w.id === word.id);
     const isSearchResult = searchResults.some(r => r.word.id === word.id);
-    
+
     let className = 'cursor-pointer px-0.5 rounded transition-colors ';
-    
+
     if (isCurrentWord) {
       className += 'bg-blue-600 text-white ';
     } else if (isSelected) {
@@ -143,7 +143,7 @@ export const TranscriptPanel: React.FC = () => {
     } else {
       className += 'text-gray-500 hover:bg-gray-700 ';
     }
-    
+
     return className;
   };
 
@@ -172,7 +172,7 @@ export const TranscriptPanel: React.FC = () => {
             </button>
           )}
         </div>
-        
+
         {searchResults.length > 0 && (
           <div className="mt-2 flex items-center justify-between text-sm text-gray-400">
             <span>{searchResults.length} results</span>
@@ -216,7 +216,7 @@ export const TranscriptPanel: React.FC = () => {
                 data-word-id={word.id}
                 className={getWordStyle(word)}
                 onClick={() => handleWordClick(word)}
-                onContextMenu={(e) => handleContextMenu(e, word)}
+                onContextMenu={(e) => handleContextMenu(e)}
                 title={`${word.start.toFixed(1)}s - Confidence: ${(word.confidence * 100).toFixed(0)}%`}
               >
                 {word.word}

@@ -1,12 +1,12 @@
 'use client';
 
+import { useTranscriptStore } from '@/stores/transcriptStore';
+import { useVideoStore } from '@/stores/videoStore';
+import { EditMarker } from '@/types/video';
 import React, { useEffect, useRef, useState } from 'react';
 import videojs from 'video.js';
 import Player from 'video.js/dist/types/player';
 import 'video.js/dist/video-js.css';
-import { useVideoStore } from '@/stores/videoStore';
-import { useTranscriptStore } from '@/stores/transcriptStore';
-import { EditMarker } from '@/types/video';
 
 interface VideoPlayerProps {
   videoUrl?: string;
@@ -17,7 +17,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ videoUrl, className = 
   const videoRef = useRef<HTMLVideoElement>(null);
   const playerRef = useRef<Player | null>(null);
   const [isReady, setIsReady] = useState(false);
-  
+
   const {
     currentVideo,
     isPlaying,
@@ -30,7 +30,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ videoUrl, className = 
     setVolume,
     updatePlayback
   } = useVideoStore();
-  
+
   const { getCurrentWord } = useTranscriptStore();
 
   // Initialize Video.js player
@@ -60,22 +60,22 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ videoUrl, className = 
 
       player.on('play', () => play());
       player.on('pause', () => pause());
-      
+
       player.on('timeupdate', () => {
         const time = player.currentTime() || 0;
         updatePlayback({ currentTime: time });
         getCurrentWord(time);
       });
-      
+
       player.on('volumechange', () => {
         setVolume(player.volume() || 1);
       });
-      
+
       player.on('loadedmetadata', () => {
         updatePlayback({ duration: player.duration() || 0 });
       });
 
-      player.on('error', (error) => {
+      player.on('error', (error: unknown) => {
         console.error('Video.js error:', error);
       });
     };
@@ -90,7 +90,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ videoUrl, className = 
         setIsReady(false);
       }
     };
-  }, []); // Only run once on mount
+  }, [getCurrentWord, pause, play, setVolume, updatePlayback]); // Include all dependencies
 
   // Update video source
   useEffect(() => {
@@ -99,11 +99,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ videoUrl, className = 
     const sourceUrl = currentVideo?.url || videoUrl;
     if (sourceUrl) {
       // Set the source
-      playerRef.current.src({ 
-        type: 'video/mp4', 
-        src: sourceUrl 
+      playerRef.current.src({
+        type: 'video/mp4',
+        src: sourceUrl
       });
-      
+
       // Load the video
       playerRef.current.load();
     }
@@ -112,20 +112,26 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ videoUrl, className = 
   // Sync playback state
   useEffect(() => {
     if (!playerRef.current || !isReady) return;
-    
-    if (isPlaying && playerRef.current.paused()) {
-      playerRef.current.play().catch(e => {
-        console.error('Play failed:', e);
-      });
-    } else if (!isPlaying && !playerRef.current.paused()) {
-      playerRef.current.pause();
+
+    if (isPlaying && playerRef.current?.paused()) {
+      const player = playerRef.current;
+      if (player) {
+        const playPromise = player.play?.();
+        if (playPromise) {
+          playPromise.catch(e => {
+            console.error('Play failed:', e);
+          });
+        }
+      }
+    } else if (!isPlaying && !playerRef.current?.paused()) {
+      playerRef.current?.pause();
     }
   }, [isPlaying, isReady]);
 
   // Handle seeking
   useEffect(() => {
     if (!playerRef.current || !isReady) return;
-    
+
     const playerTime = playerRef.current.currentTime() || 0;
     if (Math.abs(playerTime - currentTime) > 0.5) {
       playerRef.current.currentTime(currentTime);
@@ -142,16 +148,20 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ videoUrl, className = 
   useEffect(() => {
     const handleKeyPress = (e: KeyboardEvent) => {
       if (!playerRef.current || !isReady) return;
-      
+
       // Don't handle if user is typing in an input
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
         return;
       }
-      
+
       switch (e.key) {
         case ' ':
           e.preventDefault();
-          isPlaying ? pause() : play();
+          if (isPlaying) {
+            pause();
+          } else {
+            play();
+          }
           break;
         case 'ArrowLeft':
           e.preventDefault();
@@ -159,7 +169,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ videoUrl, className = 
           break;
         case 'ArrowRight':
           e.preventDefault();
-          seekTo(Math.min(playerRef.current.duration() || 0, currentTime + 5));
+          seekTo(Math.min(playerRef.current?.duration() || 0, currentTime + 5));
           break;
         case 'ArrowUp':
           e.preventDefault();
@@ -175,22 +185,30 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ videoUrl, className = 
           break;
         case 'k':
           e.preventDefault();
-          isPlaying ? pause() : play();
+          if (isPlaying) {
+            pause();
+          } else {
+            play();
+          }
           break;
         case 'l':
           e.preventDefault();
-          seekTo(Math.min(playerRef.current.duration() || 0, currentTime + 10));
+          seekTo(Math.min(playerRef.current?.duration() || 0, currentTime + 10));
           break;
         case 'm':
           e.preventDefault();
-          setVolume(volume === 0 ? 1 : 0);
+          if (volume === 0) {
+            setVolume(1);
+          } else {
+            setVolume(0);
+          }
           break;
       }
     };
 
     window.addEventListener('keydown', handleKeyPress);
     return () => window.removeEventListener('keydown', handleKeyPress);
-  }, [isPlaying, currentTime, volume, isReady]);
+  }, [isPlaying, currentTime, volume, isReady, pause, play, seekTo, setVolume]);
 
   return (
     <div className={`relative bg-black rounded-lg overflow-hidden w-full h-full ${className}`}>
@@ -202,15 +220,15 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ videoUrl, className = 
           style={{ width: '100%', height: '100%' }}
         />
       </div>
-      
+
       {/* Edit markers overlay */}
       {editMarkers.length > 0 && isReady && (
         <div className="absolute bottom-16 left-0 right-0 h-2 bg-gray-800/50 pointer-events-none">
           {editMarkers.map((marker) => (
-            <EditMarkerIndicator 
-              key={marker.id} 
-              marker={marker} 
-              duration={currentVideo?.duration || 0} 
+            <EditMarkerIndicator
+              key={marker.id}
+              marker={marker}
+              duration={currentVideo?.duration || 0}
             />
           ))}
         </div>
@@ -222,7 +240,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ videoUrl, className = 
 const EditMarkerIndicator: React.FC<{ marker: EditMarker; duration: number }> = ({ marker, duration }) => {
   const left = (marker.startTime / duration) * 100;
   const width = ((marker.endTime - marker.startTime) / duration) * 100;
-  
+
   return (
     <div
       className="absolute h-full opacity-75"

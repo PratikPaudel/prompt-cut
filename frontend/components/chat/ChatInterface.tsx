@@ -15,10 +15,7 @@ export const ChatInterface: React.FC = () => {
 
   const {
     messages,
-    isProcessingCommand,
-    suggestions,
-    addMessage,
-    setProcessingCommand
+    isProcessingCommand
   } = useChatStore();
 
   const { currentVideo } = useVideoStore();
@@ -32,31 +29,7 @@ export const ChatInterface: React.FC = () => {
 
   // Generate smart suggestions based on context
   useEffect(() => {
-    const generateSuggestions = () => {
-      const suggestions: string[] = [];
-
-      if (!currentVideo) {
-        suggestions.push('Upload a video to get started');
-      } else {
-        if (!transcript.length) {
-          suggestions.push('Generate transcript for this video');
-        } else {
-          suggestions.push(
-            'Find where they talk about...',
-            'Remove all filler words',
-            'Create a 60-second highlight',
-            'Add captions to the video',
-            'Export for TikTok'
-          );
-        }
-      }
-
-      return suggestions;
-    };
-
-    // Update suggestions when context changes
-    const newSuggestions = generateSuggestions();
-    // Store would handle this in a real app
+    // Suggestions logic would be handled by the store in a real app
   }, [currentVideo, transcript]);
 
   const handleSubmit = useCallback(async (e: React.FormEvent) => {
@@ -84,7 +57,7 @@ export const ChatInterface: React.FC = () => {
           AI Assistant
         </h2>
         <p className="text-sm text-gray-400 mt-1">
-          Tell me what you'd like to do with your video
+          Tell me what you&apos;d like to do with your video
         </p>
       </div>
 
@@ -199,8 +172,8 @@ const MessageBubble: React.FC<{ message: ChatMessage }> = ({ message }) => {
   };
 
   // Check if this is a semantic search result
-  const isSemanticSearch = (message.result as any)?.action === 'semantic_search';
-  const searchData = (message.result as any)?.data;
+  const isSemanticSearch = (message.result as unknown as { action?: string })?.action === 'semantic_search';
+  const searchData = (message.result as unknown as { data?: Record<string, unknown> })?.data;
 
   return (
     <div className={`flex ${message.type === 'user' ? 'justify-end' : message.type === 'system' || message.type === 'error' ? 'justify-center' : 'justify-start'}`}>
@@ -211,23 +184,23 @@ const MessageBubble: React.FC<{ message: ChatMessage }> = ({ message }) => {
         {isSemanticSearch && searchData && (
           <div className="mt-3 space-y-2">
             <div className="text-xs font-semibold text-blue-300 mb-2">
-              🔍 Search Results ({searchData.total_results} matches)
+              🔍 Search Results ({(searchData as { total_results?: number })?.total_results || 0} matches)
             </div>
 
-            {searchData.results?.map((result: any, index: number) => (
+            {(searchData as { results?: Array<Record<string, unknown>> })?.results?.map((result: Record<string, unknown>, index: number) => (
               <div key={index} className="bg-gray-800 rounded-lg p-3 border border-gray-600">
                 <div className="flex items-center justify-between mb-2">
                   <div className="flex items-center space-x-2">
                     <Clock className="w-4 h-4 text-gray-400" />
                     <span className="text-sm font-mono text-blue-300">
-                      {formatTime(result.start_time)} - {formatTime(result.end_time)}
+                      {formatTime((result as { start_time?: number }).start_time || 0)} - {formatTime((result as { end_time?: number }).end_time || 0)}
                     </span>
                     <span className="text-xs bg-blue-600 px-2 py-1 rounded">
-                      {Math.round(result.similarity * 100)}% match
+                      {Math.round(((result as { similarity?: number }).similarity || 0) * 100)}% match
                     </span>
                   </div>
                   <button
-                    onClick={() => handleSeekTo(result.start_time)}
+                    onClick={() => handleSeekTo((result as { start_time?: number }).start_time || 0)}
                     className="flex items-center space-x-1 px-2 py-1 bg-blue-600 hover:bg-blue-700 rounded text-xs transition-colors"
                   >
                     <Play className="w-3 h-3" />
@@ -235,13 +208,13 @@ const MessageBubble: React.FC<{ message: ChatMessage }> = ({ message }) => {
                   </button>
                 </div>
                 <p className="text-xs text-gray-300 leading-relaxed">
-                  {result.text}
+                  {(result as { text?: string }).text || ''}
                 </p>
               </div>
             ))}
 
             {/* Video Compilation */}
-            {searchData.compilation_url && (
+            {(searchData as { compilation_url?: string }).compilation_url && (
               <div className="mt-3 bg-purple-900/50 border border-purple-600 rounded-lg p-3">
                 <div className="flex items-center justify-between">
                   <div>
@@ -249,13 +222,13 @@ const MessageBubble: React.FC<{ message: ChatMessage }> = ({ message }) => {
                       🎬 Highlight Reel Created
                     </div>
                     <div className="text-xs text-purple-200">
-                      {searchData.compilation_info?.total_segments} segments • {Math.round(searchData.compilation_info?.total_duration || 0)}s total
+                      {(searchData as { compilation_info?: { total_segments?: number; total_duration?: number } }).compilation_info?.total_segments} segments • {Math.round((searchData as { compilation_info?: { total_segments?: number; total_duration?: number } }).compilation_info?.total_duration || 0)}s total
                     </div>
                   </div>
                   <button
                     onClick={() => handleDownload(
-                      `http://localhost:8000${searchData.compilation_url}`,
-                      `${searchData.query}_highlights.mp4`
+                      `http://localhost:8000${(searchData as { compilation_url?: string }).compilation_url}`,
+                      `${(searchData as { query?: string }).query}_highlights.mp4`
                     )}
                     className="flex items-center space-x-1 px-3 py-2 bg-purple-600 hover:bg-purple-700 rounded text-sm transition-colors"
                   >

@@ -98,7 +98,7 @@ export default function Home() {
           content: '✅ Removed 23 filler words, video is now 15 seconds shorter'
         });
       }
-    } catch (error) {
+    } catch {
       addMessage({
         type: 'error',
         content: 'Failed to process command. Please try again.'
@@ -150,13 +150,14 @@ export default function Home() {
         content: `✅ Uploaded "${file.name}" (${(file.size / 1024 / 1024).toFixed(1)}MB). Transcription in progress...`
       });
 
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error('Upload failed:', error);
-      toast.error(error.message || 'Failed to upload video. Please try again.');
+      const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+      toast.error(errorMessage || 'Failed to upload video. Please try again.');
 
       addMessage({
         type: 'error',
-        content: `❌ Failed to upload "${file.name}": ${error.message || 'Unknown error'}`
+        content: `❌ Failed to upload "${file.name}": ${errorMessage || 'Unknown error'}`
       });
     } finally {
       setIsUploading(false);
@@ -399,10 +400,10 @@ export default function Home() {
                 <div className="space-y-2 text-sm">
                   <div className="text-gray-500">Try commands like:</div>
                   <div className="space-y-1">
-                    <div className="text-gray-400">• "Remove all filler words"</div>
-                    <div className="text-gray-400">• "Find where they mention pricing"</div>
-                    <div className="text-gray-400">• "Create a 60-second highlight"</div>
-                    <div className="text-gray-400">• "Export for TikTok"</div>
+                    <div className="text-gray-400">• &quot;Remove all filler words&quot;</div>
+                    <div className="text-gray-400">• &quot;Find where they mention pricing&quot;</div>
+                    <div className="text-gray-400">• &quot;Create a 60-second highlight&quot;</div>
+                    <div className="text-gray-400">• &quot;Export for TikTok&quot;</div>
                   </div>
                 </div>
               </div>

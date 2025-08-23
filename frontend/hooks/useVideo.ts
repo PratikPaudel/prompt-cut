@@ -1,9 +1,9 @@
-import { useCallback, useEffect } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
-import { useVideoStore } from '@/stores/videoStore';
-import { useTranscriptStore } from '@/stores/transcriptStore';
 import { apiService } from '@/services/api';
+import { useTranscriptStore } from '@/stores/transcriptStore';
+import { useVideoStore } from '@/stores/videoStore';
 import { Video } from '@/types/video';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { useCallback, useEffect } from 'react';
 import toast from 'react-hot-toast';
 
 export const useVideo = () => {
@@ -52,11 +52,15 @@ export const useVideo = () => {
   const { data: transcript, isLoading: isLoadingTranscript } = useQuery({
     queryKey: ['transcript', videoStore.currentVideo?.id],
     queryFn: () => apiService.getTranscript(videoStore.currentVideo!.id),
-    enabled: !!videoStore.currentVideo?.id && videoStore.currentVideo.transcriptStatus === 'complete',
-    onSuccess: (data) => {
-      transcriptStore.setTranscript(data);
-    }
+    enabled: !!videoStore.currentVideo?.id && videoStore.currentVideo.transcriptStatus === 'complete'
   });
+
+  // Update transcript store when data changes
+  useEffect(() => {
+    if (transcript) {
+      transcriptStore.setTranscript(transcript);
+    }
+  }, [transcript, transcriptStore]);
 
   // Upload and transcribe workflow
   const uploadAndTranscribe = useCallback(async (file: File) => {
@@ -101,7 +105,7 @@ export const useVideo = () => {
     ...videoStore,
     transcript,
     isLoadingTranscript,
-    
+
     // Actions
     uploadVideo: uploadMutation.mutate,
     transcribeVideo: transcribeMutation.mutate,
@@ -110,7 +114,7 @@ export const useVideo = () => {
     seekToTime,
     skipForward,
     skipBackward,
-    
+
     // Loading states
     isUploading: uploadMutation.isPending,
     isTranscribing: transcribeMutation.isPending,
