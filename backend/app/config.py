@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     # OpenAI Configuration
     openai_api_key: str
     openai_model: str = "gpt-4"
-    whisper_model: str = "base"  # tiny, base, small, medium, large
+    # Whisper API uses whisper-1 model automatically
     
     # Optional API Keys (for future use)
     anthropic_api_key: Optional[str] = None

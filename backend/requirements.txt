@@ -5,7 +5,6 @@ sqlalchemy
 aiofiles
 python-multipart
 openai
-openai-whisper
 ffmpeg-python
 imageio-ffmpeg
 redis

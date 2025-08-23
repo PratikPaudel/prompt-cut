@@ -11,3 +11,4 @@ source_dump.txt
 /backend/app/models/__pycache__
 /backend/app/routers/__pycache__
 /backend/app/services/__pycache__
+/backend/logs
