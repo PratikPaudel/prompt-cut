@@ -1,0 +1,50 @@
+/* Custom Video.js styles */
+.video-js {
+  width: 100% !important;
+  height: 100% !important;
+  background-color: #000;
+}
+
+.video-js .vjs-tech {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: contain;
+}
+
+.video-js .vjs-poster {
+  background-size: contain;
+}
+
+.video-js .vjs-big-play-button {
+  font-size: 3em;
+  line-height: 1.5em;
+  height: 1.5em;
+  width: 3em;
+  border: 0.06666em solid #fff;
+  border-radius: 0.3em;
+  left: 50%;
+  top: 50%;
+  margin-left: -1.5em;
+  margin-top: -0.75em;
+}
+
+.video-js:hover .vjs-big-play-button,
+.video-js .vjs-big-play-button:focus {
+  background-color: rgba(59, 130, 246, 0.7);
+  border-color: #3b82f6;
+}
+
+/* Hide default controls since we're using custom ones */
+.video-js .vjs-control-bar {
+  display: none !important;
+}
+
+/* Ensure video fills container */
+.vjs-fluid {
+  padding-top: 0 !important;
+}
+
+.vjs-fill {
+  width: 100% !important;
+  height: 100% !important;
+}
