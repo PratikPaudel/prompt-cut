@@ -8,3 +8,6 @@ source_dump.txt
 .DS_Store
 /backend/app/__pycache__
 /backend/venv
+/backend/app/models/__pycache__
+/backend/app/routers/__pycache__
+/backend/app/services/__pycache__
