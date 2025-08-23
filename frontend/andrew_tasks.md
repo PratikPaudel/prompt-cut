@@ -1,3 +1,8 @@
+- [ ] YCombinator Video
+cut down to 10 minutes
+
+## Python Cutter
+
 1. Take in Video
 2. Extract Audio
 3. Generate subtitles from audio.
