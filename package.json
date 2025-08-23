@@ -1,0 +1,16 @@
+{
+    "name": "prompt-cut",
+    "version": "1.0.0",
+    "description": "AI Video Editor with Convex backend",
+    "main": "index.js",
+    "scripts": {
+        "dev": "convex dev",
+        "deploy": "convex deploy"
+    },
+    "dependencies": {
+        "convex": "^1.26.1"
+    },
+    "devDependencies": {
+        "@types/node": "^20.0.0"
+    }
+}

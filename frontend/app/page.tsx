@@ -1,32 +1,35 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { VideoPlayer } from '@/components/video/VideoPlayer';
-import { useVideoStore } from '@/stores/videoStore';
+import { apiService } from '@/services/api';
 import { useChatStore } from '@/stores/chatStore';
-import { 
-  Sparkles, 
-  Film, 
-  Upload, 
-  Send, 
+import { useVideoStore } from '@/stores/videoStore';
+import {
+  Film,
   Loader2,
-  Play,
+  Maximize2,
   Pause,
+  Play,
+  Plus,
+  Send,
   SkipBack,
   SkipForward,
-  Volume2,
-  Maximize2,
-  Plus
+  Sparkles,
+  Upload,
+  Volume2
 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import toast from 'react-hot-toast';
 
 export default function Home() {
-  const { currentVideo, isPlaying, currentTime, duration, play, pause, seekTo } = useVideoStore();
+  const { currentVideo, isPlaying, currentTime, duration, play, pause, seekTo, setCurrentVideo } = useVideoStore();
   const { messages, addMessage, isProcessingCommand, setProcessingCommand } = useChatStore();
   const [prompt, setPrompt] = useState('');
   const [isDragging, setIsDragging] = useState(false);
   const [isDraggingPlayhead, setIsDraggingPlayhead] = useState(false);
   const [timelineHoverX, setTimelineHoverX] = useState<number | null>(null);
+  const [isUploading, setIsUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const timelineRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -105,30 +108,58 @@ export default function Home() {
     }
   };
 
-  const handleFileSelect = (file: File) => {
-    if (file.type.startsWith('video/')) {
-      // Create a video element to get duration
-      const videoElement = document.createElement('video');
-      videoElement.preload = 'metadata';
-      
-      videoElement.onloadedmetadata = () => {
-        // Create the video object with actual duration
-        const mockVideo = {
-          id: 'demo-video',
-          filename: file.name,
-          url: URL.createObjectURL(file),
-          duration: videoElement.duration || 120,
-          transcriptStatus: 'pending' as const,
-          createdAt: new Date(),
-          updatedAt: new Date()
-        };
-        useVideoStore.getState().setCurrentVideo(mockVideo);
-        
-        // Clean up
-        URL.revokeObjectURL(videoElement.src);
+  const handleFileSelect = async (file: File) => {
+    if (!file.type.startsWith('video/')) {
+      toast.error('Please select a valid video file');
+      return;
+    }
+
+    setIsUploading(true);
+
+    try {
+      console.log('Starting upload for file:', file.name);
+
+      // Call the API service to upload the video
+      const response = await apiService.uploadVideo(file, (progress) => {
+        console.log('Upload progress:', progress);
+      });
+
+      console.log('Upload response from backend:', response);
+
+      // Create video object from backend response
+      const backendBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+      const fileUrl = response.file_url ? `${backendBase}${response.file_url}` : '';
+      const video = {
+        id: response.video_id,
+        filename: response.filename,
+        url: fileUrl,
+        duration: response.duration || 0,
+        transcriptStatus: response.transcription_status as 'pending' | 'processing' | 'complete' | 'error',
+        createdAt: new Date(),
+        updatedAt: new Date()
       };
-      
-      videoElement.src = URL.createObjectURL(file);
+
+      // Update the video store with the uploaded video
+      setCurrentVideo(video);
+
+      toast.success('Video uploaded successfully! Transcription started.');
+
+      // Add a system message about the upload
+      addMessage({
+        type: 'system',
+        content: `✅ Uploaded "${file.name}" (${(file.size / 1024 / 1024).toFixed(1)}MB). Transcription in progress...`
+      });
+
+    } catch (error: any) {
+      console.error('Upload failed:', error);
+      toast.error(error.message || 'Failed to upload video. Please try again.');
+
+      addMessage({
+        type: 'error',
+        content: `❌ Failed to upload "${file.name}": ${error.message || 'Unknown error'}`
+      });
+    } finally {
+      setIsUploading(false);
     }
   };
 
@@ -151,7 +182,7 @@ export default function Home() {
         {/* Main Editor Area */}
         <div className="flex-1 flex flex-col">
           {/* Video Preview Window */}
-          <div 
+          <div
             className="flex-1 bg-black relative flex items-center justify-center border-b border-gray-800"
             onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
             onDragLeave={() => setIsDragging(false)}
@@ -167,10 +198,20 @@ export default function Home() {
                 <p className="text-gray-400 mb-4">Drop a video here to get started</p>
                 <button
                   onClick={() => fileInputRef.current?.click()}
-                  className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors inline-flex items-center gap-2"
+                  disabled={isUploading}
+                  className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors inline-flex items-center gap-2"
                 >
-                  <Upload className="w-4 h-4" />
-                  Choose Video
+                  {isUploading ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Uploading...
+                    </>
+                  ) : (
+                    <>
+                      <Upload className="w-4 h-4" />
+                      Choose Video
+                    </>
+                  )}
                 </button>
                 <input
                   ref={fileInputRef}
@@ -181,6 +222,7 @@ export default function Home() {
                     if (file) handleFileSelect(file);
                   }}
                   className="hidden"
+                  disabled={isUploading}
                 />
               </div>
             )}
@@ -195,13 +237,13 @@ export default function Home() {
                   >
                     {isPlaying ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5" />}
                   </button>
-                  <button 
+                  <button
                     onClick={() => seekTo(Math.max(0, currentTime - 10))}
                     className="text-white hover:text-blue-400 transition-colors"
                   >
                     <SkipBack className="w-5 h-5" />
                   </button>
-                  <button 
+                  <button
                     onClick={() => seekTo(Math.min(duration, currentTime + 10))}
                     className="text-white hover:text-blue-400 transition-colors"
                   >
@@ -209,7 +251,7 @@ export default function Home() {
                   </button>
                   <div className="flex-1 flex items-center gap-2">
                     <span className="text-xs text-gray-400">{formatTime(currentTime)}</span>
-                    <div 
+                    <div
                       className="flex-1 h-1 bg-gray-700 rounded-full relative cursor-pointer"
                       onClick={(e) => {
                         const rect = e.currentTarget.getBoundingClientRect();
@@ -219,7 +261,7 @@ export default function Home() {
                         seekTo(Math.max(0, Math.min(duration, newTime)));
                       }}
                     >
-                      <div 
+                      <div
                         className="absolute top-0 left-0 h-full bg-blue-500 rounded-full pointer-events-none"
                         style={{ width: duration > 0 ? `${(currentTime / duration) * 100}%` : '0%' }}
                       />
@@ -245,9 +287,9 @@ export default function Home() {
                 <Plus className="w-4 h-4" />
               </button>
             </div>
-            
+
             {/* Timeline Track */}
-            <div 
+            <div
               ref={timelineRef}
               className="bg-gray-800 rounded-lg h-20 relative overflow-hidden cursor-pointer"
               onMouseDown={(e) => {
@@ -264,7 +306,7 @@ export default function Home() {
                 const rect = timelineRef.current.getBoundingClientRect();
                 const x = e.clientX - rect.left;
                 setTimelineHoverX(x);
-                
+
                 if (isDraggingPlayhead) {
                   e.preventDefault();
                   const percentage = Math.max(0, Math.min(1, x / rect.width));
@@ -278,30 +320,28 @@ export default function Home() {
                 <div className="relative h-full">
                   {/* Track content */}
                   <div className="absolute inset-0 bg-gradient-to-r from-blue-600/20 to-purple-600/20" />
-                  
+
                   {/* Hover indicator */}
                   {timelineHoverX !== null && !isDraggingPlayhead && (
-                    <div 
+                    <div
                       className="absolute top-0 bottom-0 w-0.5 bg-gray-500 opacity-50 pointer-events-none"
                       style={{ left: `${timelineHoverX}px` }}
                     />
                   )}
-                  
+
                   {/* Playhead */}
-                  <div 
-                    className={`absolute top-0 bottom-0 w-1 pointer-events-none z-10 transition-none ${
-                      isDraggingPlayhead ? 'bg-red-600' : 'bg-red-500'
-                    }`}
-                    style={{ 
+                  <div
+                    className={`absolute top-0 bottom-0 w-1 pointer-events-none z-10 transition-none ${isDraggingPlayhead ? 'bg-red-600' : 'bg-red-500'
+                      }`}
+                    style={{
                       left: duration > 0 ? `${(currentTime / duration) * 100}%` : '0%',
                       transform: 'translateX(-50%)'
                     }}
                   >
-                    <div className={`absolute -top-1 left-1/2 transform -translate-x-1/2 w-3 h-3 rotate-45 ${
-                      isDraggingPlayhead ? 'bg-red-600 scale-125' : 'bg-red-500'
-                    } transition-transform`} />
+                    <div className={`absolute -top-1 left-1/2 transform -translate-x-1/2 w-3 h-3 rotate-45 ${isDraggingPlayhead ? 'bg-red-600 scale-125' : 'bg-red-500'
+                      } transition-transform`} />
                   </div>
-                  
+
                   {/* Waveform visualization placeholder */}
                   <div className="absolute inset-x-0 top-1/2 transform -translate-y-1/2 h-12 flex items-end gap-0.5 px-2">
                     {Array.from({ length: 50 }).map((_, i) => (
@@ -371,13 +411,12 @@ export default function Home() {
                 {messages.map((message) => (
                   <div
                     key={message.id}
-                    className={`${
-                      message.type === 'user' 
-                        ? 'ml-auto bg-blue-600 text-white' 
-                        : message.type === 'system'
+                    className={`${message.type === 'user'
+                      ? 'ml-auto bg-blue-600 text-white'
+                      : message.type === 'system'
                         ? 'mx-auto bg-green-900/50 text-green-400 border border-green-700'
                         : 'mr-auto bg-gray-800 text-gray-100'
-                    } px-3 py-2 rounded-lg max-w-[85%] text-sm`}
+                      } px-3 py-2 rounded-lg max-w-[85%] text-sm`}
                   >
                     {message.content}
                   </div>

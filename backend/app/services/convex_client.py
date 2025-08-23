@@ -1,201 +1,195 @@
-from convex import ConvexClient as ConvexPyClient
-from typing import Dict, Any, Optional, List
-from app.config import settings
+import aiohttp
 import asyncio
-import functools
+import json
+import logging
+from typing import Dict, Any, List, Optional
+from datetime import datetime
+
+from app.config import settings
+
+logger = logging.getLogger(__name__)
+
 
 class ConvexClient:
+    """Client for interacting with Convex backend."""
+    
     def __init__(self):
-        self.convex_url = settings.convex_url
-        self._client = None
+        # Use your Convex URLs
+        self.convex_url = "https://affable-deer-857.convex.cloud"
+        self.http_actions_url = "https://affable-deer-857.convex.site"
+        self.session: Optional[aiohttp.ClientSession] = None
     
-    def _get_client(self):
-        """Get or create the Convex client"""
-        if self._client is None:
-            self._client = ConvexPyClient(self.convex_url)
-        return self._client
+    async def _get_session(self) -> aiohttp.ClientSession:
+        """Get or create HTTP session."""
+        if self.session is None or self.session.closed:
+            self.session = aiohttp.ClientSession(
+                timeout=aiohttp.ClientTimeout(total=30)
+            )
+        return self.session
     
-    async def _run_sync_in_thread(self, func, *args, **kwargs):
-        """Run synchronous Convex operations in a thread pool"""
-        loop = asyncio.get_event_loop()
-        return await loop.run_in_executor(None, functools.partial(func, *args, **kwargs))
+    async def close(self):
+        """Close HTTP session."""
+        if self.session and not self.session.closed:
+            await self.session.close()
     
-    async def _make_request(self, function_name: str, args: Dict[str, Any], is_mutation: bool = False) -> Any:
-        """Make a request to Convex function using HTTP API"""
+    async def _call_function(self, function_name: str, args: Dict[str, Any] = None) -> Any:
+        """Call a Convex function."""
+        if args is None:
+            args = {}
+        
+        session = await self._get_session()
+        url = f"{self.http_actions_url}/api/{function_name}"
+        
         try:
-            import httpx
-            async with httpx.AsyncClient() as client:
-                # Convert function_name from "module:function" to "module/function" for HTTP API
-                path = function_name.replace(":", "/")
-                url = f"{self.convex_url}/api/run/{path}"
-                
-                response = await client.post(
-                    url,
-                    json={"args": args},
-                    headers={"Content-Type": "application/json"},
-                    timeout=30.0
-                )
-                response.raise_for_status()
-                result = response.json()
-                
-                # Extract the actual value from Convex response format
-                if "value" in result:
-                    return result["value"]
+            async with session.post(url, json=args) as response:
+                if response.status == 200:
+                    return await response.json()
                 else:
-                    return result
-                    
+                    error_text = await response.text()
+                    logger.error(f"Convex function {function_name} failed: {error_text}")
+                    raise Exception(f"Convex error: {error_text}")
         except Exception as e:
-            print(f"Convex request failed for {function_name}: {str(e)}")
+            logger.error(f"Failed to call Convex function {function_name}: {e}")
             raise
     
-    # Video operations
-    async def create_video(self, video_data: Dict[str, Any]) -> str:
-        """Create a new video record"""
-        result = await self._make_request("videos:create", video_data, is_mutation=True)
-        return result
+    # Test Functions
+    async def ping(self) -> Dict[str, Any]:
+        """Test connectivity to Convex."""
+        return await self._call_function("test:ping")
     
-    async def get_video(self, video_id: str) -> Optional[Dict[str, Any]]:
-        """Get video by ID"""
-        result = await self._make_request("videos:get", {"id": video_id})
-        return result
+    async def echo(self, message: str) -> Dict[str, Any]:
+        """Echo test with message."""
+        return await self._call_function("test:echo", {"message": message})
     
-    async def list_videos(self) -> List[Dict[str, Any]]:
-        """List all videos"""
-        result = await self._make_request("videos:list", {})
-        return result
-    
-    async def update_video_status(self, video_id: str, status: str) -> None:
-        """Update video status"""
-        await self._make_request("videos:updateStatus", {
-            "id": video_id,
-            "status": status
-        }, is_mutation=True)
-    
-    async def update_video_metadata(self, video_id: str, metadata: Dict[str, Any]) -> None:
-        """Update video metadata"""
-        await self._make_request("videos:updateMetadata", {
-            "id": video_id,
-            "metadata": metadata
-        }, is_mutation=True)
-    
-    async def delete_video(self, video_id: str) -> None:
-        """Delete video"""
-        await self._make_request("videos:deleteVideo", {"id": video_id}, is_mutation=True)
-    
-    # Transcript operations
-    async def create_transcript(self, transcript_data: Dict[str, Any]) -> str:
-        """Create a new transcript"""
-        result = await self._make_request("transcripts:create", transcript_data, is_mutation=True)
-        return result
-    
-    async def get_transcript_by_video(self, video_id: str) -> Optional[Dict[str, Any]]:
-        """Get transcript by video ID"""
-        result = await self._make_request("transcripts:getByVideo", {"videoId": video_id})
-        return result
-    
-    async def update_transcript_status(self, transcript_id: str, status: str) -> None:
-        """Update transcript status"""
-        await self._make_request("transcripts:updateStatus", {
-            "id": transcript_id,
+    # Video Functions
+    async def create_video(self, filename: str, status: str = "processing") -> str:
+        """Create a new video record."""
+        result = await self._call_function("videos:create", {
+            "filename": filename,
             "status": status
         })
-    
-    async def search_transcript(self, video_id: str, query: str, start_time: Optional[float] = None, end_time: Optional[float] = None) -> List[Dict[str, Any]]:
-        """Search transcript words"""
-        args = {"videoId": video_id, "query": query}
-        if start_time is not None:
-            args["startTime"] = start_time
-        if end_time is not None:
-            args["endTime"] = end_time
-        
-        result = await self._make_request("transcripts:searchWords", args)
         return result
     
-    async def get_words_in_range(self, video_id: str, start_time: float, end_time: float) -> List[Dict[str, Any]]:
-        """Get transcript words in time range"""
-        result = await self._make_request("transcripts:getWordsInRange", {
+    async def get_video(self, video_id: str) -> Dict[str, Any]:
+        """Get video by ID."""
+        return await self._call_function("videos:get", {"videoId": video_id})
+    
+    async def list_videos(self) -> List[Dict[str, Any]]:
+        """List all videos."""
+        return await self._call_function("videos:list")
+    
+    async def update_video_status(self, video_id: str, status: str, duration: float = None, language: str = None) -> None:
+        """Update video processing status."""
+        args = {
+            "videoId": video_id,
+            "status": status
+        }
+        if duration is not None:
+            args["duration"] = duration
+        if language is not None:
+            args["language"] = language
+        await self._call_function("videos:updateStatus", args)
+    
+    async def update_video_metadata(self, video_id: str, metadata: Dict[str, Any]) -> None:
+        """Update video metadata."""
+        await self._call_function("videos:updateMetadata", {
+            "id": video_id,
+            **metadata
+        })
+    
+    async def delete_video(self, video_id: str) -> None:
+        """Delete video record."""
+        await self._call_function("videos:deleteVideo", {"id": video_id})
+    
+    # Transcript Functions
+    async def store_transcripts(self, video_id: str, words: List[Dict[str, Any]]) -> None:
+        """Store word-level transcripts in batches."""
+        await self._call_function("transcripts:batchInsert", {
+            "videoId": video_id,
+            "words": words
+        })
+    
+    async def get_transcript_by_video(self, video_id: str) -> List[Dict[str, Any]]:
+        """Get transcript for a video."""
+        return await self._call_function("transcripts:getByVideo", {"videoId": video_id})
+    
+    async def get_transcript_segment(self, video_id: str, start_time: float, end_time: float) -> str:
+        """Get transcript text for a specific time segment."""
+        return await self._call_function("transcripts:getSegment", {
             "videoId": video_id,
             "startTime": start_time,
             "endTime": end_time
         })
-        return result
     
-    # Edit actions operations
-    async def create_edit_action(self, edit_data: Dict[str, Any]) -> str:
-        """Create a new edit action"""
-        result = await self._make_request("editActions:create", edit_data)
-        return result
-    
-    async def get_edit_actions_by_video(self, video_id: str) -> List[Dict[str, Any]]:
-        """Get edit actions by video ID"""
-        result = await self._make_request("editActions:getByVideo", {"videoId": video_id})
-        return result
-    
-    async def update_edit_action_status(self, action_id: str, status: str, result: Optional[Dict[str, Any]] = None) -> None:
-        """Update edit action status"""
-        args = {"id": action_id, "status": status}
-        if result:
-            args["result"] = result
-        
-        await self._make_request("editActions:updateStatus", args)
-    
-    async def get_pending_edit_actions(self) -> List[Dict[str, Any]]:
-        """Get pending edit actions"""
-        result = await self._make_request("editActions:getPending", {})
-        return result
-    
-    async def delete_edit_action(self, action_id: str) -> None:
-        """Delete edit action"""
-        await self._make_request("editActions:deleteAction", {"id": action_id})
-    
-    # Chat operations
-    async def create_chat_message(self, message_data: Dict[str, Any]) -> str:
-        """Create a new chat message"""
-        result = await self._make_request("chatMessages:create", message_data)
-        return result
-    
-    async def get_chat_messages_by_video(self, video_id: str) -> List[Dict[str, Any]]:
-        """Get chat messages by video ID"""
-        result = await self._make_request("chatMessages:getByVideo", {"videoId": video_id})
-        return result
-    
-    # Helper methods
-    async def create_transcript_job(self, video_id: str, audio_path: str) -> str:
-        """Create a transcript job (placeholder for now)"""
-        # This would typically create a job record and trigger transcription
-        # For now, we'll just create a placeholder
-        return await self.create_transcript({
-            "videoId": video_id,
-            "words": [],
-            "status": "pending"
+    async def update_transcript_status(self, transcript_id: str, status: str) -> None:
+        """Update transcript status."""
+        await self._call_function("transcripts:updateStatus", {
+            "id": transcript_id,
+            "status": status
         })
     
-    # Test operations
-    async def ping(self) -> Dict[str, Any]:
-        """Test Convex connectivity with a simple ping"""
-        result = await self._make_request("test:ping", {})
-        return result
+    async def search_transcript_words(self, video_id: str, query: str) -> List[Dict[str, Any]]:
+        """Search within transcript."""
+        return await self._call_function("transcripts:searchWords", {
+            "videoId": video_id,
+            "query": query
+        })
     
-    async def echo(self, message: str) -> Dict[str, Any]:
-        """Test Convex with echo function"""
-        result = await self._make_request("test:echo", {"message": message})
-        return result
+    async def get_words_in_range(self, video_id: str, start_time: float, end_time: float) -> List[Dict[str, Any]]:
+        """Get transcript words in time range."""
+        return await self._call_function("transcripts:getWordsInRange", {
+            "videoId": video_id,
+            "startTime": start_time,
+            "endTime": end_time
+        })
     
-    async def create_test_entry(self, name: str, data: Optional[str] = None) -> Dict[str, Any]:
-        """Create a test entry"""
-        args = {"name": name}
-        if data:
-            args["data"] = data
-        result = await self._make_request("test:createTestEntry", args, is_mutation=True)
-        return result
+    # Edit Action Functions
+    async def create_edit_action(self, edit_data: Dict[str, Any]) -> str:
+        """Create edit action."""
+        result = await self._call_function("editActions:create", edit_data)
+        return result["id"]
     
-    async def get_test_entries(self) -> Dict[str, Any]:
-        """Get all test entries"""
-        result = await self._make_request("test:getTestEntries", {})
-        return result
+    async def get_edits_by_video(self, video_id: str) -> List[Dict[str, Any]]:
+        """Get all edits for a video."""
+        return await self._call_function("editActions:getByVideo", {"videoId": video_id})
+    
+    async def update_edit_status(self, edit_id: str, status: str, progress: float = None) -> None:
+        """Update edit action status."""
+        data = {"id": edit_id, "status": status}
+        if progress is not None:
+            data["progress"] = progress
+        await self._call_function("editActions:updateStatus", data)
+    
+    async def get_pending_edits(self) -> List[Dict[str, Any]]:
+        """Get pending edit actions."""
+        return await self._call_function("editActions:getPending")
+    
+    async def delete_edit_action(self, edit_id: str) -> None:
+        """Delete edit action."""
+        await self._call_function("editActions:deleteAction", {"id": edit_id})
 
-    async def close(self):
-        """Close the Convex client"""
-        if self._client:
-            # Convex Python client doesn't need explicit closing
-            self._client = None
+    # Embeddings Functions
+    async def store_embeddings(self, video_id: str, chunks: List[Dict[str, Any]]) -> None:
+        """Store embeddings chunks in batches."""
+        await self._call_function("embeddings:batchInsert", {
+            "videoId": video_id,
+            "chunks": chunks
+        })
+    
+    async def search_semantic(self, query_embedding: List[float], video_id: str = None, limit: int = 10) -> List[Dict[str, Any]]:
+        """Perform semantic search using embeddings."""
+        args = {
+            "embedding": query_embedding,
+            "limit": limit
+        }
+        if video_id:
+            args["videoId"] = video_id
+        return await self._call_function("embeddings:search", args)
+    
+    async def get_embeddings_by_video(self, video_id: str) -> List[Dict[str, Any]]:
+        """Get all embeddings for a video."""
+        return await self._call_function("embeddings:getByVideo", {"videoId": video_id})
+
+
+# Global Convex client instance
+convex_client = ConvexClient()

@@ -1,14 +1,15 @@
+import { TranscriptionJob } from '@/types/api';
+import { CommandResult, ParsedCommand, VideoContext } from '@/types/chat';
+import { SearchResult, TranscriptWord } from '@/types/transcript';
+import { ExportOptions, Video } from '@/types/video';
 import axios, { AxiosInstance } from 'axios';
-import { Video, EditAction, ExportOptions } from '@/types/video';
-import { TranscriptWord, SearchResult } from '@/types/transcript';
-import { ParsedCommand, CommandResult, VideoContext } from '@/types/chat';
-import { UploadResponse, TranscriptionJob } from '@/types/api';
 
 class ApiService {
   private client: AxiosInstance;
   private baseURL: string;
 
   constructor() {
+    // Point to Python backend API
     this.baseURL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
     this.client = axios.create({
       baseURL: this.baseURL,
@@ -42,7 +43,7 @@ class ApiService {
   }
 
   // Video operations
-  async uploadVideo(file: File, onProgress?: (progress: number) => void): Promise<UploadResponse> {
+  async uploadVideo(file: File, onProgress?: (progress: number) => void): Promise<any> {
     const formData = new FormData();
     formData.append('file', file);
 
@@ -93,11 +94,46 @@ class ApiService {
 
   // Chat operations
   async parseCommand(input: string, context: VideoContext): Promise<ParsedCommand> {
-    return this.client.post('/api/chat', { input, context });
+    return this.client.post('/api/chat', { message: input, video_id: context.videoId });
   }
 
   async executeCommand(command: ParsedCommand): Promise<CommandResult> {
     return this.client.post('/api/execute', { command });
+  }
+
+  // Semantic search operations
+  async semanticSearch(
+    videoId: string,
+    query: string,
+    options?: {
+      minSimilarity?: number;
+      limit?: number;
+      createCompilation?: boolean;
+      bufferSeconds?: number;
+    }
+  ): Promise<any> {
+    const params = new URLSearchParams({
+      video_id: videoId,
+      query: query,
+      min_similarity: (options?.minSimilarity ?? 0.3).toString(),
+      limit: (options?.limit ?? 5).toString(),
+      create_compilation: (options?.createCompilation ?? true).toString(),
+      buffer_seconds: (options?.bufferSeconds ?? 2.0).toString()
+    });
+
+    return this.client.post(`/api/search/semantic?${params}`);
+  }
+
+  async getSearchableVideos(): Promise<any> {
+    return this.client.get('/api/search/videos');
+  }
+
+  async getCompilationVideo(filename: string): Promise<string> {
+    return `${this.baseURL}/api/files/compilation/${filename}`;
+  }
+
+  async getConvexVideoId(localVideoId: string): Promise<any> {
+    return this.client.get(`/api/video/${localVideoId}/convex-id`);
   }
 
   // Export operations

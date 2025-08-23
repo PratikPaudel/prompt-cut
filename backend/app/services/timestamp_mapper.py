@@ -1,267 +1,386 @@
 from dataclasses import dataclass
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Tuple
 from datetime import datetime
-import json
+import bisect
+import logging
+
+logger = logging.getLogger(__name__)
+
 
 @dataclass
 class EditAction:
-    action_type: str  # "cut", "trim"
+    """Represents a video edit action with timing information."""
+    action_type: str  # "cut", "trim", "speed_change"
     start_time: float
     end_time: float
-    offset_change: float
+    offset_change: float  # How much this edit changes the timeline
     applied_at: datetime
+    parameters: Dict[str, Any] = None
+
 
 class TimestampMapper:
+    """
+    Sophisticated timestamp mapping system for video editing.
+    
+    This class tracks all edits and provides accurate mapping between
+    original transcript timestamps and current video timeline.
+    """
+    
     def __init__(self, original_duration: float):
         self.original_duration = original_duration
         self.current_duration = original_duration
         self.edits: List[EditAction] = []
-        self._build_timeline_map()
+        self._edit_points: List[Tuple[float, float]] = []  # (time, cumulative_offset)
     
-    def _build_timeline_map(self):
-        """Build efficient timeline mapping for lookups"""
-        self.timeline_segments = []
-        current_offset = 0.0
+    def add_cut(self, start_time: float, end_time: float) -> None:
+        """
+        Add a cut operation (remove segment).
         
-        # Sort edits by start time
-        sorted_edits = sorted(self.edits, key=lambda x: x.start_time)
+        Args:
+            start_time: Start time of segment to cut
+            end_time: End time of segment to cut
+        """
+        if start_time >= end_time:
+            raise ValueError("Start time must be before end time")
         
-        for edit in sorted_edits:
-            # Add segment before this edit
-            if edit.start_time > current_offset:
-                self.timeline_segments.append({
-                    'original_start': current_offset,
-                    'original_end': edit.start_time,
-                    'current_start': current_offset,
-                    'current_end': edit.start_time
-                })
-            
-            # Update offset for next segment
-            current_offset = edit.end_time
+        if start_time < 0 or end_time > self.original_duration:
+            raise ValueError("Cut times must be within original video duration")
         
-        # Add final segment
-        if current_offset < self.original_duration:
-            self.timeline_segments.append({
-                'original_start': current_offset,
-                'original_end': self.original_duration,
-                'current_start': current_offset,
-                'current_end': self.current_duration
-            })
-    
-    def add_cut(self, start_time: float, end_time: float):
-        """Add a cut operation (remove segment)"""
-        if start_time >= end_time or start_time < 0 or end_time > self.original_duration:
-            raise ValueError("Invalid cut time range")
+        cut_duration = end_time - start_time
         
-        # Calculate offset change
-        offset_change = end_time - start_time
-        
-        # Create edit action
         edit = EditAction(
             action_type="cut",
             start_time=start_time,
             end_time=end_time,
-            offset_change=offset_change,
+            offset_change=-cut_duration,  # Negative because we're removing time
             applied_at=datetime.now()
         )
         
         self.edits.append(edit)
+        self.current_duration -= cut_duration
+        self._rebuild_edit_points()
         
-        # Update current duration
-        self.current_duration -= offset_change
-        
-        # Rebuild timeline map
-        self._build_timeline_map()
+        logger.info(f"Added cut: {start_time}s to {end_time}s ({cut_duration}s removed)")
     
-    def add_trim(self, start_time: float, end_time: float):
-        """Add a trim operation (keep only segment)"""
-        if start_time >= end_time or start_time < 0 or end_time > self.original_duration:
-            raise ValueError("Invalid trim time range")
+    def add_trim(self, start_time: float, end_time: float) -> None:
+        """
+        Add a trim operation (keep only this segment).
         
-        # Calculate offset change
-        offset_change = self.original_duration - (end_time - start_time)
+        Args:
+            start_time: Start time of segment to keep
+            end_time: End time of segment to keep
+        """
+        if start_time >= end_time:
+            raise ValueError("Start time must be before end time")
         
-        # Create edit action
+        if start_time < 0 or end_time > self.original_duration:
+            raise ValueError("Trim times must be within original video duration")
+        
+        # Clear all existing edits and create new trim
+        self.edits.clear()
+        
+        trim_duration = end_time - start_time
+        
         edit = EditAction(
             action_type="trim",
             start_time=start_time,
             end_time=end_time,
-            offset_change=offset_change,
+            offset_change=trim_duration - self.original_duration,
             applied_at=datetime.now()
         )
         
         self.edits.append(edit)
+        self.current_duration = trim_duration
+        self._rebuild_edit_points()
         
-        # Update current duration
-        self.current_duration = end_time - start_time
-        
-        # Rebuild timeline map
-        self._build_timeline_map()
+        logger.info(f"Added trim: keeping {start_time}s to {end_time}s ({trim_duration}s total)")
     
-    def map_original_to_current(self, original_time: float) -> float:
-        """Map original timestamp to current timeline"""
+    def add_speed_change(self, start_time: float, end_time: float, speed_factor: float) -> None:
+        """
+        Add speed change operation.
+        
+        Args:
+            start_time: Start time of segment
+            end_time: End time of segment
+            speed_factor: Speed multiplier (2.0 = double speed, 0.5 = half speed)
+        """
+        if start_time >= end_time:
+            raise ValueError("Start time must be before end time")
+        
+        if speed_factor <= 0:
+            raise ValueError("Speed factor must be positive")
+        
+        original_segment_duration = end_time - start_time
+        new_segment_duration = original_segment_duration / speed_factor
+        offset_change = new_segment_duration - original_segment_duration
+        
+        edit = EditAction(
+            action_type="speed_change",
+            start_time=start_time,
+            end_time=end_time,
+            offset_change=offset_change,
+            applied_at=datetime.now(),
+            parameters={"speed_factor": speed_factor}
+        )
+        
+        self.edits.append(edit)
+        self.current_duration += offset_change
+        self._rebuild_edit_points()
+        
+        logger.info(f"Added speed change: {start_time}s to {end_time}s at {speed_factor}x speed")
+    
+    def map_original_to_current(self, original_time: float) -> Optional[float]:
+        """
+        Map original transcript timestamp to current video timeline.
+        
+        Args:
+            original_time: Time in original video
+            
+        Returns:
+            Time in current video, or None if the time was cut out
+        """
         if original_time < 0 or original_time > self.original_duration:
-            raise ValueError("Original time out of range")
+            return None
         
-        # Find the segment containing this time
-        for segment in self.timeline_segments:
-            if segment['original_start'] <= original_time <= segment['original_end']:
-                # Calculate offset within segment
-                segment_offset = original_time - segment['original_start']
-                return segment['current_start'] + segment_offset
+        # Handle trim operations first
+        trim_edits = [edit for edit in self.edits if edit.action_type == "trim"]
+        if trim_edits:
+            # If we have trim operations, check if time is within trimmed range
+            trim_edit = trim_edits[-1]  # Use latest trim
+            if original_time < trim_edit.start_time or original_time > trim_edit.end_time:
+                return None  # Time was trimmed out
+            
+            # Map to trimmed timeline
+            return original_time - trim_edit.start_time
         
-        # If not found in segments, return original time (shouldn't happen)
+        # Handle cuts and speed changes
+        current_time = original_time
+        cumulative_offset = 0.0
+        
+        for edit in sorted(self.edits, key=lambda e: e.start_time):
+            if edit.action_type == "cut":
+                if original_time >= edit.end_time:
+                    # This cut happened before our time, apply full offset
+                    cumulative_offset += edit.offset_change
+                elif original_time >= edit.start_time:
+                    # Our time is within the cut segment, return None
+                    return None
+                else:
+                    # This cut happens after our time, no effect
+                    break
+            
+            elif edit.action_type == "speed_change":
+                if original_time >= edit.end_time:
+                    # Speed change happened before our time, apply full offset
+                    cumulative_offset += edit.offset_change
+                elif original_time >= edit.start_time:
+                    # Our time is within the speed change segment
+                    segment_progress = (original_time - edit.start_time) / (edit.end_time - edit.start_time)
+                    speed_factor = edit.parameters.get("speed_factor", 1.0)
+                    
+                    # Calculate new position within speed-changed segment
+                    original_segment_duration = edit.end_time - edit.start_time
+                    new_segment_duration = original_segment_duration / speed_factor
+                    new_position_in_segment = segment_progress * new_segment_duration
+                    
+                    return edit.start_time + cumulative_offset + new_position_in_segment
+        
+        return current_time + cumulative_offset
+    
+    def map_current_to_original(self, current_time: float) -> Optional[float]:
+        """
+        Map current video timeline back to original transcript timestamp.
+        
+        Args:
+            current_time: Time in current video
+            
+        Returns:
+            Time in original video, or None if mapping is not possible
+        """
+        if current_time < 0 or current_time > self.current_duration:
+            return None
+        
+        # Handle trim operations first
+        trim_edits = [edit for edit in self.edits if edit.action_type == "trim"]
+        if trim_edits:
+            trim_edit = trim_edits[-1]  # Use latest trim
+            return trim_edit.start_time + current_time
+        
+        # For cuts and speed changes, we need to reverse the mapping
+        # This is more complex and requires iterating through edit points
+        original_time = current_time
+        
+        # Find the edit point that affects this current time
+        for i, (edit_time, cumulative_offset) in enumerate(self._edit_points):
+            if current_time <= edit_time + cumulative_offset:
+                # This is the relevant edit point
+                if i > 0:
+                    prev_edit_time, prev_offset = self._edit_points[i - 1]
+                    original_time = current_time - prev_offset
+                else:
+                    original_time = current_time
+                break
+        else:
+            # Current time is after all edit points
+            if self._edit_points:
+                _, final_offset = self._edit_points[-1]
+                original_time = current_time - final_offset
+        
         return original_time
     
-    def map_current_to_original(self, current_time: float) -> float:
-        """Map current timestamp back to original timeline"""
-        if current_time < 0 or current_time > self.current_duration:
-            raise ValueError("Current time out of range")
-        
-        # Find the segment containing this time
-        for segment in self.timeline_segments:
-            if segment['current_start'] <= current_time <= segment['current_end']:
-                # Calculate offset within segment
-                segment_offset = current_time - segment['current_start']
-                return segment['original_start'] + segment_offset
-        
-        # If not found in segments, return current time (shouldn't happen)
-        return current_time
-    
     def get_current_duration(self) -> float:
-        """Get current video duration after all edits"""
+        """Get the current duration of the video after all edits."""
         return self.current_duration
     
     def get_all_edits(self) -> List[EditAction]:
-        """Get all edit actions in chronological order"""
-        return sorted(self.edits, key=lambda x: x.applied_at)
+        """Get all applied edits in chronological order."""
+        return sorted(self.edits, key=lambda e: e.applied_at)
     
     def export_edit_list(self) -> str:
-        """Export edit list for FFmpeg filter_complex"""
+        """
+        Export edit operations as FFmpeg filter chain.
+        
+        Returns:
+            FFmpeg filter string for applying all edits
+        """
         if not self.edits:
             return ""
         
+        # Handle trim operations
+        trim_edits = [edit for edit in self.edits if edit.action_type == "trim"]
+        if trim_edits:
+            trim_edit = trim_edits[-1]
+            return f"trim=start={trim_edit.start_time}:end={trim_edit.end_time}"
+        
+        # Handle cuts and speed changes
+        filters = []
+        
         # Sort edits by start time
-        sorted_edits = sorted(self.edits, key=lambda x: x.start_time)
+        sorted_edits = sorted(self.edits, key=lambda e: e.start_time)
         
-        filter_parts = []
-        input_index = 0
+        # Build segment list for cuts
+        cut_edits = [edit for edit in sorted_edits if edit.action_type == "cut"]
+        if cut_edits:
+            segments = []
+            last_end = 0.0
+            
+            for cut in cut_edits:
+                if last_end < cut.start_time:
+                    segments.append(f"between(t,{last_end},{cut.start_time})")
+                last_end = cut.end_time
+            
+            if last_end < self.original_duration:
+                segments.append(f"between(t,{last_end},{self.original_duration})")
+            
+            if segments:
+                filters.append(f"select='{'+'.join(segments)}',setpts=N/FRAME_RATE/TB")
         
-        for edit in sorted_edits:
-            if edit.action_type == "cut":
-                # For cuts, we need to create segments and concatenate
-                if input_index == 0:
-                    # First segment: 0 to start_time
-                    if edit.start_time > 0:
-                        filter_parts.append(f"[0:v]trim=start=0:end={edit.start_time},setpts=PTS-STARTPTS[v{input_index}]")
-                        filter_parts.append(f"[0:a]atrim=start=0:end={edit.start_time},asetpts=PTS-STARTPTS[a{input_index}]")
-                        input_index += 1
-                
-                # Next segment: end_time to next edit or end
-                next_start = edit.end_time
-                if input_index < len(sorted_edits):
-                    next_edit = sorted_edits[input_index]
-                    next_start = min(next_start, next_edit.start_time)
-                
-                if next_start < self.original_duration:
-                    filter_parts.append(f"[0:v]trim=start={edit.end_time}:end={self.original_duration},setpts=PTS-STARTPTS[v{input_index}]")
-                    filter_parts.append(f"[0:a]atrim=start={edit.end_time}:end={self.original_duration},asetpts=PTS-STARTPTS[a{input_index}]")
-                    input_index += 1
+        # Add speed changes
+        speed_edits = [edit for edit in sorted_edits if edit.action_type == "speed_change"]
+        for speed_edit in speed_edits:
+            speed_factor = speed_edit.parameters.get("speed_factor", 1.0)
+            if speed_factor != 1.0:
+                filters.append(f"setpts={1/speed_factor}*PTS")
         
-        # Concatenate all segments
-        if input_index > 1:
-            video_inputs = ''.join([f'[v{i}]' for i in range(input_index)])
-            audio_inputs = ''.join([f'[a{i}]' for i in range(input_index)])
-            filter_parts.append(f"{video_inputs}concat=n={input_index}:v=1:a=0[outv]")
-            filter_parts.append(f"{audio_inputs}concat=n={input_index}:v=0:a=1[outa]")
+        return ",".join(filters) if filters else ""
+    
+    def _rebuild_edit_points(self) -> None:
+        """Rebuild internal edit points for efficient mapping."""
+        self._edit_points.clear()
         
-        return ';'.join(filter_parts)
+        # Skip if no edits or if we have trim operations
+        if not self.edits or any(edit.action_type == "trim" for edit in self.edits):
+            return
+        
+        # Build cumulative offset points
+        cumulative_offset = 0.0
+        
+        for edit in sorted(self.edits, key=lambda e: e.start_time):
+            if edit.action_type in ["cut", "speed_change"]:
+                self._edit_points.append((edit.start_time, cumulative_offset))
+                cumulative_offset += edit.offset_change
+                self._edit_points.append((edit.end_time, cumulative_offset))
     
     def validate_edit(self, start_time: float, end_time: float, action_type: str) -> bool:
-        """Validate if an edit operation is valid"""
-        if start_time < 0 or end_time > self.original_duration:
-            return False
+        """
+        Validate if an edit operation is valid given current state.
         
+        Args:
+            start_time: Start time of proposed edit
+            end_time: End time of proposed edit
+            action_type: Type of edit operation
+            
+        Returns:
+            True if edit is valid, False otherwise
+        """
         if start_time >= end_time:
             return False
         
-        # Check for overlapping edits
-        for edit in self.edits:
-            if (start_time < edit.end_time and end_time > edit.start_time):
-                return False
+        if start_time < 0 or end_time > self.original_duration:
+            return False
+        
+        # Check for overlapping cuts
+        if action_type == "cut":
+            for edit in self.edits:
+                if edit.action_type == "cut":
+                    # Check for overlap
+                    if not (end_time <= edit.start_time or start_time >= edit.end_time):
+                        return False
         
         return True
     
-    def get_edit_summary(self) -> Dict[str, Any]:
-        """Get summary of all edits"""
-        total_cuts = sum(1 for edit in self.edits if edit.action_type == "cut")
-        total_trims = sum(1 for edit in self.edits if edit.action_type == "trim")
-        total_time_removed = sum(edit.offset_change for edit in self.edits)
+    def undo_last_edit(self) -> bool:
+        """
+        Undo the most recent edit operation.
         
-        return {
-            "total_edits": len(self.edits),
-            "cuts": total_cuts,
-            "trims": total_trims,
-            "time_removed": total_time_removed,
-            "original_duration": self.original_duration,
-            "current_duration": self.current_duration,
-            "duration_reduction": total_time_removed / self.original_duration * 100
-        }
-    
-    def undo_last_edit(self) -> Optional[EditAction]:
-        """Undo the last edit operation"""
+        Returns:
+            True if an edit was undone, False if no edits to undo
+        """
         if not self.edits:
-            return None
+            return False
         
-        # Remove last edit
+        # Remove the most recent edit
         last_edit = self.edits.pop()
         
         # Recalculate current duration
-        if last_edit.action_type == "cut":
-            self.current_duration += last_edit.offset_change
-        elif last_edit.action_type == "trim":
-            self.current_duration = self.original_duration
+        self.current_duration = self.original_duration
+        for edit in self.edits:
+            self.current_duration += edit.offset_change
         
-        # Rebuild timeline map
-        self._build_timeline_map()
+        self._rebuild_edit_points()
         
-        return last_edit
+        logger.info(f"Undid edit: {last_edit.action_type} at {last_edit.start_time}s")
+        return True
     
-    def export_to_json(self) -> str:
-        """Export mapper state to JSON"""
-        data = {
-            "original_duration": self.original_duration,
-            "current_duration": self.current_duration,
-            "edits": [
-                {
-                    "action_type": edit.action_type,
-                    "start_time": edit.start_time,
-                    "end_time": edit.end_time,
-                    "offset_change": edit.offset_change,
-                    "applied_at": edit.applied_at.isoformat()
-                }
-                for edit in self.edits
-            ]
-        }
-        return json.dumps(data, indent=2)
-    
-    @classmethod
-    def from_json(cls, json_data: str) -> 'TimestampMapper':
-        """Create mapper from JSON data"""
-        data = json.loads(json_data)
-        mapper = cls(data["original_duration"])
+    def get_segments_for_export(self) -> List[Tuple[float, float]]:
+        """
+        Get video segments that should be included in final export.
         
-        for edit_data in data["edits"]:
-            edit = EditAction(
-                action_type=edit_data["action_type"],
-                start_time=edit_data["start_time"],
-                end_time=edit_data["end_time"],
-                offset_change=edit_data["offset_change"],
-                applied_at=datetime.fromisoformat(edit_data["applied_at"])
-            )
-            mapper.edits.append(edit)
+        Returns:
+            List of (start_time, end_time) tuples for segments to keep
+        """
+        # Handle trim operations
+        trim_edits = [edit for edit in self.edits if edit.action_type == "trim"]
+        if trim_edits:
+            trim_edit = trim_edits[-1]
+            return [(trim_edit.start_time, trim_edit.end_time)]
         
-        mapper.current_duration = data["current_duration"]
-        mapper._build_timeline_map()
+        # Handle cuts - return segments between cuts
+        cut_edits = sorted([edit for edit in self.edits if edit.action_type == "cut"], 
+                          key=lambda e: e.start_time)
         
-        return mapper
+        if not cut_edits:
+            return [(0.0, self.original_duration)]
+        
+        segments = []
+        last_end = 0.0
+        
+        for cut in cut_edits:
+            if last_end < cut.start_time:
+                segments.append((last_end, cut.start_time))
+            last_end = cut.end_time
+        
+        if last_end < self.original_duration:
+            segments.append((last_end, self.original_duration))
+        
+        return segments

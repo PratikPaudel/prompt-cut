@@ -1,350 +1,420 @@
 import openai
+import json
 import re
-from typing import Dict, Any, List, Optional
+import logging
 from enum import Enum
 from dataclasses import dataclass
-from app.config import settings
-import json
+from typing import Dict, Any, List, Optional
+import asyncio
 
-class CommandType(Enum):
-    SEARCH = "SEARCH"
-    EDIT_CUT = "EDIT_CUT"
-    EDIT_TRIM = "EDIT_TRIM"
-    EDIT_FILLER = "EDIT_FILLER"
-    STYLE_CAPTIONS = "STYLE_CAPTIONS"
-    EXPORT = "EXPORT"
-    UNKNOWN = "UNKNOWN"
+from app.config import settings
+
+logger = logging.getLogger(__name__)
+
+
+class CommandType(str, Enum):
+    """Types of video editing commands."""
+    SEARCH = "search"
+    EDIT_CUT = "edit_cut"
+    EDIT_TRIM = "edit_trim"
+    EDIT_FILLER = "edit_filler"
+    STYLE_CAPTIONS = "style_captions"
+    EXPORT = "export"
+    UNKNOWN = "unknown"
+
 
 @dataclass
 class ParsedCommand:
+    """Parsed natural language command."""
     command_type: CommandType
     parameters: Dict[str, Any]
     confidence: float
-    description: str
     raw_query: str
+    description: str = ""
+
 
 class NLPParser:
+    """Natural language parser for video editing commands using OpenAI."""
+    
     def __init__(self):
-        self.openai_client = openai.AsyncOpenAI(api_key=settings.openai_api_key)
+        self.client = openai.AsyncOpenAI(api_key=settings.openai_api_key)
         
-        # Common patterns for command detection
+        # Command patterns for fallback matching
         self.patterns = {
-            "search": [
-                r"find.*(?:where|when).*(?:talk|speak|mention|discuss).*(?:about|regarding)\s+(.+)",
-                r"search.*for\s+(.+)",
-                r"where.*(?:do|does).*(?:talk|speak|mention)\s+(.+)",
-                r"jump.*to.*(\d+:\d+|\d+\s*(?:min|sec|second|minute))",
+            CommandType.SEARCH: [
+                r"find.*(?:where|when).*(?:talk|mention|discuss|say).*about\s+(.+)",
+                r"jump\s+to\s+(\d+):(\d+)",
+                r"go\s+to\s+(.+)",
+                r"search\s+(?:for\s+)?(.+)",
+                r"locate\s+(.+)"
             ],
-            "cut": [
-                r"cut.*from\s+(\d+:\d+|\d+)\s*to\s+(\d+:\d+|\d+)",
-                r"remove.*(\d+:\d+|\d+)\s*to\s+(\d+:\d+|\d+)",
-                r"delete.*(\d+:\d+|\d+)\s*to\s+(\d+:\d+|\d+)",
+            CommandType.EDIT_CUT: [
+                r"cut\s+(?:from\s+)?(\d+):(\d+)\s+(?:to\s+)?(\d+):(\d+)",
+                r"remove\s+(?:from\s+)?(\d+):(\d+)\s+(?:to\s+)?(\d+):(\d+)",
+                r"delete\s+(?:the\s+)?segment\s+(?:from\s+)?(.+)\s+(?:to\s+)?(.+)"
             ],
-            "trim": [
-                r"trim.*(\d+:\d+|\d+)\s*to\s+(\d+:\d+|\d+)",
-                r"keep.*only.*(\d+:\d+|\d+)\s*to\s+(\d+:\d+|\d+)",
+            CommandType.EDIT_FILLER: [
+                r"remove\s+(?:all\s+)?(?:filler\s+words?|ums?|uhs?|ahs?)",
+                r"clean\s+up\s+(?:the\s+)?audio",
+                r"(?:delete|remove)\s+(?:all\s+)?(?:ums?|uhs?|ahs?|likes?)"
             ],
-            "filler": [
-                r"remove.*(?:all\s+)?(?:filler\s+words?|ums?|uhs?|ahs?)",
-                r"clean.*up.*(?:filler|ums?|uhs?|ahs?)",
-                r"delete.*(?:filler|ums?|uhs?|ahs?)",
+            CommandType.STYLE_CAPTIONS: [
+                r"add\s+captions?",
+                r"(?:add|create)\s+subtitles?",
+                r"captions?\s+(?:with|in)\s+(.+)",
+                r"subtitles?\s+(?:with|in)\s+(.+)"
             ],
-            "captions": [
-                r"add.*(?:captions?|subtitles?)",
-                r"put.*(?:captions?|subtitles?)",
-                r"include.*(?:captions?|subtitles?)",
-            ],
-            "export": [
-                r"export.*(?:as|to)\s+(tiktok|youtube|linkedin|instagram)",
-                r"make.*(?:a\s+)?(tiktok|youtube|linkedin|instagram)\s+(?:video|version)",
-                r"format.*for\s+(tiktok|youtube|linkedin|instagram)",
+            CommandType.EXPORT: [
+                r"export\s+(?:as\s+)?(.+)",
+                r"save\s+(?:as\s+)?(.+)",
+                r"download\s+(?:as\s+)?(.+)",
+                r"create\s+(.+)\s+version"
             ]
         }
     
     async def parse_command(self, user_input: str, video_context: Dict[str, Any] = None) -> ParsedCommand:
-        """Parse natural language command into structured format"""
-        try:
-            # Try pattern matching first
-            pattern_result = self._pattern_match(user_input)
-            if pattern_result and pattern_result.confidence > 0.8:
-                return pattern_result
+        """
+        Parse natural language command into structured format.
+        
+        Args:
+            user_input: Raw user input
+            video_context: Context about the current video
             
-            # Fall back to OpenAI for complex commands
-            return await self._openai_parse(user_input, video_context)
-            
-        except Exception as e:
-            # Return unknown command if parsing fails
+        Returns:
+            ParsedCommand with parsed information
+        """
+        if not user_input.strip():
             return ParsedCommand(
                 command_type=CommandType.UNKNOWN,
                 parameters={},
                 confidence=0.0,
-                description="Could not understand command",
                 raw_query=user_input
             )
-    
-    def _pattern_match(self, user_input: str) -> Optional[ParsedCommand]:
-        """Use regex patterns to match common commands"""
-        user_input_lower = user_input.lower()
         
-        # Search patterns
-        for pattern in self.patterns["search"]:
-            match = re.search(pattern, user_input_lower)
-            if match:
-                query = match.group(1).strip()
-                return ParsedCommand(
-                    command_type=CommandType.SEARCH,
-                    parameters={"query": query, "search_type": "semantic"},
-                    confidence=0.9,
-                    description=f"Search for '{query}' in transcript",
-                    raw_query=user_input
-                )
-        
-        # Cut patterns
-        for pattern in self.patterns["cut"]:
-            match = re.search(pattern, user_input_lower)
-            if match:
-                start_time = self._parse_time(match.group(1))
-                end_time = self._parse_time(match.group(2))
-                return ParsedCommand(
-                    command_type=CommandType.EDIT_CUT,
-                    parameters={"start": start_time, "end": end_time},
-                    confidence=0.9,
-                    description=f"Cut video from {start_time}s to {end_time}s",
-                    raw_query=user_input
-                )
-        
-        # Trim patterns
-        for pattern in self.patterns["trim"]:
-            match = re.search(pattern, user_input_lower)
-            if match:
-                start_time = self._parse_time(match.group(1))
-                end_time = self._parse_time(match.group(2))
-                return ParsedCommand(
-                    command_type=CommandType.EDIT_TRIM,
-                    parameters={"start": start_time, "end": end_time},
-                    confidence=0.9,
-                    description=f"Trim video to {start_time}s - {end_time}s",
-                    raw_query=user_input
-                )
-        
-        # Filler word patterns
-        for pattern in self.patterns["filler"]:
-            if re.search(pattern, user_input_lower):
-                return ParsedCommand(
-                    command_type=CommandType.EDIT_FILLER,
-                    parameters={"filler_words": ["um", "uh", "ah", "like", "you know"]},
-                    confidence=0.8,
-                    description="Remove filler words and pauses",
-                    raw_query=user_input
-                )
-        
-        # Caption patterns
-        for pattern in self.patterns["captions"]:
-            if re.search(pattern, user_input_lower):
-                return ParsedCommand(
-                    command_type=CommandType.STYLE_CAPTIONS,
-                    parameters={"style": {"enabled": True}},
-                    confidence=0.8,
-                    description="Add captions to video",
-                    raw_query=user_input
-                )
-        
-        # Export patterns
-        for pattern in self.patterns["export"]:
-            match = re.search(pattern, user_input_lower)
-            if match:
-                platform = match.group(1)
-                return ParsedCommand(
-                    command_type=CommandType.EXPORT,
-                    parameters={"format": platform},
-                    confidence=0.9,
-                    description=f"Export video for {platform}",
-                    raw_query=user_input
-                )
-        
-        return None
-    
-    async def _openai_parse(self, user_input: str, video_context: Dict[str, Any] = None) -> ParsedCommand:
-        """Use OpenAI to parse complex commands"""
         try:
-            system_prompt = """
-            You are a video editing assistant that parses natural language commands.
+            # Try OpenAI parsing first
+            openai_result = await self._parse_with_openai(user_input, video_context)
             
-            Available Actions:
-            - SEARCH: Find content in transcript
-            - EDIT_CUT: Remove video segments
-            - EDIT_TRIM: Trim video to specific time range
-            - EDIT_FILLER: Remove filler words and pauses
-            - STYLE_CAPTIONS: Add/modify captions
-            - EXPORT: Export in different formats
+            if openai_result.confidence > 0.7:
+                return openai_result
             
-            Parse the user command and return structured JSON with:
-            - type: Command type
-            - parameters: Relevant parameters
-            - confidence: Confidence score (0-1)
-            - description: Human-readable description
-            """
+            # Fallback to pattern matching
+            pattern_result = self._parse_with_patterns(user_input)
             
-            response = await self.openai_client.chat.completions.create(
-                model="gpt-3.5-turbo",
+            # Return the result with higher confidence
+            if pattern_result.confidence > openai_result.confidence:
+                return pattern_result
+            else:
+                return openai_result
+                
+        except Exception as e:
+            logger.error(f"Failed to parse command '{user_input}': {e}")
+            
+            # Final fallback
+            return ParsedCommand(
+                command_type=CommandType.UNKNOWN,
+                parameters={"error": str(e)},
+                confidence=0.0,
+                raw_query=user_input,
+                description="Failed to parse command"
+            )
+    
+    async def _parse_with_openai(self, user_input: str, video_context: Dict[str, Any] = None) -> ParsedCommand:
+        """Parse command using OpenAI function calling."""
+        
+        # Build system prompt with context
+        system_prompt = self._build_system_prompt(video_context)
+        
+        # Define functions for OpenAI
+        functions = [
+            {
+                "name": "search_video",
+                "description": "Search for content in video transcript",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string", "description": "Search query"},
+                        "search_type": {"type": "string", "enum": ["keyword", "semantic", "timestamp"]},
+                        "timestamp": {"type": "number", "description": "Timestamp in seconds (for timestamp search)"}
+                    },
+                    "required": ["query", "search_type"]
+                }
+            },
+            {
+                "name": "cut_video",
+                "description": "Cut/remove a segment from video",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "start_time": {"type": "number", "description": "Start time in seconds"},
+                        "end_time": {"type": "number", "description": "End time in seconds"}
+                    },
+                    "required": ["start_time", "end_time"]
+                }
+            },
+            {
+                "name": "remove_filler_words",
+                "description": "Remove filler words from video",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "filler_words": {"type": "array", "items": {"type": "string"}},
+                        "confidence_threshold": {"type": "number", "minimum": 0, "maximum": 1}
+                    }
+                }
+            },
+            {
+                "name": "add_captions",
+                "description": "Add captions/subtitles to video",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "style": {"type": "string", "description": "Caption style (e.g., 'professional', 'tiktok', 'creative')"},
+                        "color": {"type": "string"},
+                        "size": {"type": "number"},
+                        "position": {"type": "string", "enum": ["top", "center", "bottom"]}
+                    }
+                }
+            },
+            {
+                "name": "export_video",
+                "description": "Export video in specific format",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "format": {"type": "string", "enum": ["mp4", "mov", "webm"]},
+                        "preset": {"type": "string", "enum": ["tiktok", "youtube", "linkedin"]},
+                        "quality": {"type": "string", "enum": ["low", "medium", "high"]},
+                        "aspect_ratio": {"type": "string"},
+                        "max_duration": {"type": "number"}
+                    },
+                    "required": ["format"]
+                }
+            }
+        ]
+        
+        try:
+            response = await self.client.chat.completions.create(
+                model=settings.openai_model,
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_input}
                 ],
-                temperature=0.1,
-                max_tokens=200
+                functions=functions,
+                function_call="auto",
+                temperature=0.1
             )
             
-            # Parse response
-            content = response.choices[0].message.content
-            try:
-                # Try to extract JSON from response
-                json_match = re.search(r'\{.*\}', content, re.DOTALL)
-                if json_match:
-                    parsed = json.loads(json_match.group())
-                    
-                    command_type = CommandType(parsed.get("type", "UNKNOWN"))
-                    parameters = parsed.get("parameters", {})
-                    confidence = parsed.get("confidence", 0.7)
-                    description = parsed.get("description", "Process command")
+            message = response.choices[0].message
+            
+            if message.function_call:
+                function_name = message.function_call.name
+                function_args = json.loads(message.function_call.arguments)
+                
+                # Map function calls to command types
+                command_mapping = {
+                    "search_video": CommandType.SEARCH,
+                    "cut_video": CommandType.EDIT_CUT,
+                    "remove_filler_words": CommandType.EDIT_FILLER,
+                    "add_captions": CommandType.STYLE_CAPTIONS,
+                    "export_video": CommandType.EXPORT
+                }
+                
+                command_type = command_mapping.get(function_name, CommandType.UNKNOWN)
+                
+                return ParsedCommand(
+                    command_type=command_type,
+                    parameters=function_args,
+                    confidence=0.9,
+                    raw_query=user_input,
+                    description=self._generate_description(command_type, function_args)
+                )
+            
+            else:
+                # No function call, try to extract intent from response
+                return self._parse_response_text(message.content, user_input)
+                
+        except Exception as e:
+            logger.error(f"OpenAI parsing failed: {e}")
+            raise
+    
+    def _parse_with_patterns(self, user_input: str) -> ParsedCommand:
+        """Parse command using regex patterns."""
+        user_input_lower = user_input.lower().strip()
+        
+        for command_type, patterns in self.patterns.items():
+            for pattern in patterns:
+                match = re.search(pattern, user_input_lower)
+                if match:
+                    parameters = self._extract_parameters_from_match(command_type, match, user_input)
                     
                     return ParsedCommand(
                         command_type=command_type,
                         parameters=parameters,
-                        confidence=confidence,
-                        description=description,
-                        raw_query=user_input
+                        confidence=0.8,
+                        raw_query=user_input,
+                        description=self._generate_description(command_type, parameters)
                     )
-            except:
-                pass
-            
-            # Fallback: try to classify based on keywords
-            return self._keyword_classify(user_input)
-            
-        except Exception as e:
-            print(f"OpenAI parsing failed: {str(e)}")
-            return self._keyword_classify(user_input)
-    
-    def _keyword_classify(self, user_input: str) -> ParsedCommand:
-        """Classify command based on keywords"""
-        user_input_lower = user_input.lower()
         
-        if any(word in user_input_lower for word in ["find", "search", "where", "jump"]):
+        return ParsedCommand(
+            command_type=CommandType.UNKNOWN,
+            parameters={},
+            confidence=0.0,
+            raw_query=user_input
+        )
+    
+    def _extract_parameters_from_match(self, command_type: CommandType, match, original_input: str) -> Dict[str, Any]:
+        """Extract parameters from regex match."""
+        params = {}
+        
+        if command_type == CommandType.SEARCH:
+            if len(match.groups()) >= 1:
+                params["query"] = match.group(1).strip()
+                params["search_type"] = "semantic"
+            
+            # Check for timestamp pattern
+            timestamp_match = re.search(r"(\d+):(\d+)", original_input)
+            if timestamp_match:
+                minutes = int(timestamp_match.group(1))
+                seconds = int(timestamp_match.group(2))
+                params["timestamp"] = minutes * 60 + seconds
+                params["search_type"] = "timestamp"
+        
+        elif command_type == CommandType.EDIT_CUT:
+            # Extract timestamps
+            time_matches = re.findall(r"(\d+):(\d+)", original_input)
+            if len(time_matches) >= 2:
+                start_min, start_sec = map(int, time_matches[0])
+                end_min, end_sec = map(int, time_matches[1])
+                params["start_time"] = start_min * 60 + start_sec
+                params["end_time"] = end_min * 60 + end_sec
+        
+        elif command_type == CommandType.EDIT_FILLER:
+            params["filler_words"] = ["um", "uh", "ah", "like", "you know"]
+            params["confidence_threshold"] = 0.8
+        
+        elif command_type == CommandType.STYLE_CAPTIONS:
+            params["style"] = "professional"
+            
+            # Extract style details
+            if "yellow" in original_input.lower():
+                params["color"] = "yellow"
+            if "impact" in original_input.lower():
+                params["font"] = "Impact"
+            
+            # Extract size
+            size_match = re.search(r"size\s+(\d+)", original_input.lower())
+            if size_match:
+                params["size"] = int(size_match.group(1))
+        
+        elif command_type == CommandType.EXPORT:
+            if len(match.groups()) >= 1:
+                format_hint = match.group(1).lower()
+                
+                if "tiktok" in format_hint:
+                    params["preset"] = "tiktok"
+                    params["format"] = "mp4"
+                    params["aspect_ratio"] = "9:16"
+                    params["max_duration"] = 60
+                elif "youtube" in format_hint:
+                    params["preset"] = "youtube"
+                    params["format"] = "mp4"
+                    params["aspect_ratio"] = "16:9"
+                elif "linkedin" in format_hint:
+                    params["preset"] = "linkedin"
+                    params["format"] = "mp4"
+                    params["aspect_ratio"] = "1:1"
+                else:
+                    params["format"] = "mp4"
+        
+        return params
+    
+    def _parse_response_text(self, response_text: str, user_input: str) -> ParsedCommand:
+        """Parse OpenAI response text when no function call is made."""
+        response_lower = response_text.lower()
+        
+        # Simple keyword matching on response
+        if any(word in response_lower for word in ["search", "find", "locate"]):
             return ParsedCommand(
                 command_type=CommandType.SEARCH,
                 parameters={"query": user_input, "search_type": "semantic"},
                 confidence=0.6,
-                description="Search transcript",
                 raw_query=user_input
             )
         
-        elif any(word in user_input_lower for word in ["cut", "remove", "delete"]):
-            return ParsedCommand(
-                command_type=CommandType.EDIT_CUT,
-                parameters={},
-                confidence=0.5,
-                description="Cut video segment",
-                raw_query=user_input
-            )
-        
-        elif any(word in user_input_lower for word in ["caption", "subtitle"]):
-            return ParsedCommand(
-                command_type=CommandType.STYLE_CAPTIONS,
-                parameters={"style": {"enabled": True}},
-                confidence=0.7,
-                description="Add captions",
-                raw_query=user_input
-            )
-        
-        elif any(word in user_input_lower for word in ["export", "tiktok", "youtube", "linkedin"]):
-            return ParsedCommand(
-                command_type=CommandType.EXPORT,
-                parameters={"format": "mp4"},
-                confidence=0.6,
-                description="Export video",
-                raw_query=user_input
-            )
-        
-        else:
-            return ParsedCommand(
-                command_type=CommandType.UNKNOWN,
-                parameters={},
-                confidence=0.3,
-                description="Unknown command",
-                raw_query=user_input
-            )
+        return ParsedCommand(
+            command_type=CommandType.UNKNOWN,
+            parameters={"response": response_text},
+            confidence=0.3,
+            raw_query=user_input
+        )
     
-    def _parse_time(self, time_str: str) -> float:
-        """Parse time string to seconds"""
-        time_str = time_str.strip()
+    def _build_system_prompt(self, video_context: Dict[str, Any] = None) -> str:
+        """Build system prompt with video context."""
+        base_prompt = """
+You are a video editing assistant that parses natural language commands into specific video editing actions.
+
+Available Actions:
+- SEARCH: Find content in transcript (keyword, semantic, or timestamp search)
+- EDIT_CUT: Remove video segments by specifying start and end times
+- EDIT_FILLER: Remove filler words like "um", "uh", "ah", "like"
+- STYLE_CAPTIONS: Add or modify captions with styling options
+- EXPORT: Export video in different formats (TikTok, YouTube, LinkedIn, etc.)
+
+Parse the user's command and call the appropriate function with the correct parameters.
+For time references, convert to seconds (e.g., "2:30" = 150 seconds).
+Be precise with parameter extraction and provide reasonable defaults when needed.
+"""
         
-        # Handle MM:SS format
-        if ":" in time_str:
-            parts = time_str.split(":")
-            if len(parts) == 2:
-                minutes = int(parts[0])
-                seconds = int(parts[1])
-                return minutes * 60 + seconds
-            elif len(parts) == 3:
-                hours = int(parts[0])
-                minutes = int(parts[1])
-                seconds = int(parts[2])
-                return hours * 3600 + minutes * 60 + seconds
+        if video_context:
+            context_info = f"""
+Video Context:
+- Duration: {video_context.get('duration', 'unknown')} seconds
+- Has transcript: {'yes' if video_context.get('has_transcript') else 'no'}
+- Format: {video_context.get('format', 'unknown')}
+"""
+            base_prompt += context_info
         
-        # Handle number + unit format
-        time_str_lower = time_str.lower()
-        if "min" in time_str_lower:
-            return float(time_str.replace("min", "").replace("minute", "").strip()) * 60
-        elif "sec" in time_str_lower:
-            return float(time_str.replace("sec", "").replace("second", "").strip())
-        else:
-            # Assume seconds
-            return float(time_str)
+        return base_prompt
     
-    def extract_parameters(self, user_input: str, command_type: CommandType) -> Dict[str, Any]:
-        """Extract parameters from user input for specific command type"""
+    def _generate_description(self, command_type: CommandType, parameters: Dict[str, Any]) -> str:
+        """Generate human-readable description of the command."""
         if command_type == CommandType.SEARCH:
-            # Extract search query
-            query = user_input.lower()
-            # Remove common search words
-            for word in ["find", "search", "where", "when", "talk", "speak", "mention", "discuss", "about"]:
-                query = query.replace(word, "").strip()
-            return {"query": query}
+            query = parameters.get("query", "content")
+            search_type = parameters.get("search_type", "semantic")
+            
+            if search_type == "timestamp":
+                timestamp = parameters.get("timestamp", 0)
+                minutes = int(timestamp // 60)
+                seconds = int(timestamp % 60)
+                return f"Jump to {minutes}:{seconds:02d}"
+            else:
+                return f"Search for '{query}'"
         
         elif command_type == CommandType.EDIT_CUT:
-            # Extract time ranges
-            time_pattern = r"(\d+:\d+|\d+)\s*to\s+(\d+:\d+|\d+)"
-            match = re.search(time_pattern, user_input)
-            if match:
-                start_time = self._parse_time(match.group(1))
-                end_time = self._parse_time(match.group(2))
-                return {"start": start_time, "end": end_time}
-            return {}
+            start = parameters.get("start_time", 0)
+            end = parameters.get("end_time", 0)
+            return f"Cut segment from {start}s to {end}s"
+        
+        elif command_type == CommandType.EDIT_FILLER:
+            return "Remove filler words (um, uh, ah, etc.)"
+        
+        elif command_type == CommandType.STYLE_CAPTIONS:
+            style = parameters.get("style", "default")
+            return f"Add {style} captions"
         
         elif command_type == CommandType.EXPORT:
-            # Extract platform
-            platforms = ["tiktok", "youtube", "linkedin", "instagram"]
-            for platform in platforms:
-                if platform in user_input.lower():
-                    return {"format": platform}
-            return {"format": "mp4"}
+            preset = parameters.get("preset")
+            format_type = parameters.get("format", "mp4")
+            
+            if preset:
+                return f"Export as {preset} video ({format_type})"
+            else:
+                return f"Export as {format_type}"
         
-        return {}
-    
-    def calculate_confidence(self, classification: Dict[str, Any]) -> float:
-        """Calculate confidence score for classification"""
-        base_confidence = 0.5
-        
-        # Boost confidence based on pattern matches
-        if classification.get("pattern_match"):
-            base_confidence += 0.3
-        
-        # Boost confidence based on keyword matches
-        keyword_matches = classification.get("keyword_matches", 0)
-        base_confidence += min(keyword_matches * 0.1, 0.2)
-        
-        # Reduce confidence for ambiguous commands
-        if classification.get("ambiguous"):
-            base_confidence -= 0.2
-        
-        return min(max(base_confidence, 0.0), 1.0)
+        else:
+            return "Unknown command"
+
+
+# Global NLP parser instance
+nlp_parser = NLPParser()
