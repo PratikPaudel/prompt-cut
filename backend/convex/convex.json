@@ -1,0 +1,22 @@
+{
+    "project": {
+        "name": "ai-video-editor"
+    },
+    "team": {
+        "name": "ai-video-editor-team"
+    },
+    "prodUrl": "https://steady-crocodile-987.convex.site",
+    "functions": {
+        "codegen": {
+            "enabled": true
+        }
+    },
+    "http": {
+        "enabled": true
+    },
+    "auth": {
+        "enabled": true,
+        "domain": "ai-video-editor.auth.convex.cloud",
+        "applicationID": "ai-video-editor"
+    }
+}
