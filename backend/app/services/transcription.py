@@ -1,11 +1,11 @@
 import asyncio
 import os
 import tempfile
-import whisper
 from typing import List, Dict, Any, Optional
 from sqlalchemy.orm import Session
 import logging
 from datetime import datetime
+from openai import AsyncOpenAI
 
 from app.database import get_db
 from app.models.video import Video
@@ -18,66 +18,29 @@ logger = logging.getLogger(__name__)
 
 
 class TranscriptionService:
-    """Service for transcribing videos using OpenAI Whisper."""
+    """Service for transcribing videos using OpenAI Whisper API."""
     
     def __init__(self):
-        self.model = None
+        self.client = None
         self.filler_words = [
             "um", "uh", "ah", "er", "hmm", "like", "you know", "so", 
             "well", "actually", "basically", "literally", "right", "okay"
         ]
-        # Resolve ffmpeg binary for Whisper subprocesses
-        self.ffmpeg_path = self._resolve_ffmpeg_path()
 
-    def _resolve_ffmpeg_path(self) -> str | None:
-        """Ensure an ffmpeg binary is discoverable for Whisper.
-
-        - Prefer system ffmpeg on PATH
-        - Fallback to imageio-ffmpeg bundled binary
-        - If found, prepend its directory to PATH
-        """
-        from shutil import which
-        try:
-            import imageio_ffmpeg  # type: ignore
-        except Exception:
-            imageio_ffmpeg = None  # type: ignore
-
-        ffmpeg_path = which("ffmpeg")
-        if not ffmpeg_path and imageio_ffmpeg:
-            try:
-                ffmpeg_path = imageio_ffmpeg.get_ffmpeg_exe()  # type: ignore
-            except Exception:
-                ffmpeg_path = None
-
-        if ffmpeg_path:
-            bin_dir = os.path.dirname(ffmpeg_path)
-            if bin_dir and bin_dir not in os.environ.get("PATH", ""):
-                os.environ["PATH"] = f"{bin_dir}:{os.environ.get('PATH','')}"
-            logger.info(f"Whisper ffmpeg binary: {ffmpeg_path}")
-        else:
-            logger.warning("ffmpeg not found; Whisper transcription will fail until available")
-        return ffmpeg_path
     
     async def initialize(self):
-        """Initialize Whisper model."""
+        """Initialize OpenAI client."""
         try:
-            # Ensure ffmpeg is reachable for Whisper
-            if not self.ffmpeg_path:
-                self.ffmpeg_path = self._resolve_ffmpeg_path()
-            logger.info(f"Loading Whisper model: {settings.whisper_model}")
-            # Load model in a thread to avoid blocking
-            loop = asyncio.get_event_loop()
-            self.model = await loop.run_in_executor(
-                None, whisper.load_model, settings.whisper_model
-            )
-            logger.info("Whisper model loaded successfully")
+            logger.info("Initializing OpenAI Whisper API client")
+            self.client = AsyncOpenAI(api_key=settings.openai_api_key)
+            logger.info("OpenAI client initialized successfully")
         except Exception as e:
-            logger.error(f"Failed to load Whisper model: {e}")
+            logger.error(f"Failed to initialize OpenAI client: {e}")
             raise
     
     async def transcribe_video(self, video_id: int, audio_path: str, filename: str = "") -> Dict[str, Any]:
         """
-        Transcribe video audio using Whisper.
+        Transcribe video audio using OpenAI Whisper API.
         
         Args:
             video_id: ID of the video to transcribe
@@ -86,7 +49,7 @@ class TranscriptionService:
         Returns:
             Dict containing transcription results
         """
-        if not self.model:
+        if not self.client:
             await self.initialize()
         
         try:
@@ -94,11 +57,8 @@ class TranscriptionService:
             
             # DB writes disabled per request
             
-            # Run Whisper transcription in thread
-            loop = asyncio.get_event_loop()
-            result = await loop.run_in_executor(
-                None, self._transcribe_audio, audio_path
-            )
+            # Call OpenAI Whisper API
+            result = await self._transcribe_audio_api(audio_path)
             
             # DB writes disabled per request; log summary instead
             words_count = len(result.get("words", []))
@@ -146,60 +106,150 @@ class TranscriptionService:
             
             raise
     
-    def _transcribe_audio(self, audio_path: str) -> Dict[str, Any]:
+    async def _transcribe_audio_api(self, audio_path: str) -> Dict[str, Any]:
         """
-        Run Whisper transcription (blocking operation).
+        Transcribe audio using OpenAI Whisper API.
         
         Args:
             audio_path: Path to audio file
             
         Returns:
-            Whisper transcription result
+            Whisper transcription result formatted to match local model output
         """
         try:
-            # Transcribe with word-level timestamps
-            result = self.model.transcribe(
-                audio_path,
-                word_timestamps=True,
-                verbose=False
-            )
+            # Check file size
+            file_size = os.path.getsize(audio_path)
+            max_size = 25 * 1024 * 1024  # 25MB limit (leaving some buffer)
             
-            # Extract word-level data
+            # If file is too large, compress it first
+            if file_size > max_size:
+                logger.info(f"Audio file too large ({file_size / 1024 / 1024:.1f}MB), compressing for API...")
+                compressed_path = await self._compress_audio(audio_path)
+                audio_to_transcribe = compressed_path
+            else:
+                audio_to_transcribe = audio_path
+            
+            # Open audio file
+            with open(audio_to_transcribe, "rb") as audio_file:
+                # Call OpenAI Whisper API with detailed response format
+                logger.info("Calling OpenAI Whisper API...")
+                transcript = await self.client.audio.transcriptions.create(
+                    model="whisper-1",  # OpenAI's Whisper model
+                    file=audio_file,
+                    response_format="verbose_json",  # Get detailed output with timestamps
+                    timestamp_granularities=["segment", "word"]  # Request both segment and word timestamps
+                )
+            
+            # Clean up compressed file if created
+            if file_size > max_size and os.path.exists(compressed_path):
+                os.remove(compressed_path)
+            
+            logger.info("OpenAI API call successful, processing response...")
+            
+            # Extract word-level data from API response
             words = []
             segments = []
             
-            for segment in result["segments"]:
-                segments.append({
-                    "id": segment["id"],
-                    "start": segment["start"],
-                    "end": segment["end"],
-                    "text": segment["text"].strip(),
-                    "words": segment.get("words", [])
-                })
-                
-                # Extract individual words
-                if "words" in segment:
-                    for word_data in segment["words"]:
-                        word_text = word_data["word"].strip()
-                        if word_text:  # Skip empty words
+            # Process segments if available
+            if hasattr(transcript, 'segments'):
+                for segment in transcript.segments:
+                    segment_data = {
+                        "id": segment.id,
+                        "start": segment.start,
+                        "end": segment.end,
+                        "text": segment.text.strip(),
+                        "words": []
+                    }
+                    
+                    # Process words within segment if available
+                    if hasattr(segment, 'words'):
+                        for word in segment.words:
+                            word_text = word.word.strip()
+                            if word_text:
+                                word_data = {
+                                    "word": word_text,
+                                    "start": word.start,
+                                    "end": word.end,
+                                    "confidence": 1.0  # API doesn't provide confidence scores
+                                }
+                                words.append(word_data)
+                                segment_data["words"].append(word_data)
+                    
+                    segments.append(segment_data)
+            
+            # If no segments, create a single segment from the full transcript
+            if not segments and hasattr(transcript, 'text'):
+                # Process words if available
+                if hasattr(transcript, 'words'):
+                    for word in transcript.words:
+                        word_text = word.word.strip()
+                        if word_text:
                             words.append({
                                 "word": word_text,
-                                "start": word_data["start"],
-                                "end": word_data["end"],
-                                "confidence": word_data.get("probability", 0.0)
+                                "start": word.start,
+                                "end": word.end,
+                                "confidence": 1.0
                             })
+                
+                # Create a single segment
+                segments.append({
+                    "id": 0,
+                    "start": 0.0,
+                    "end": words[-1]["end"] if words else transcript.duration,
+                    "text": transcript.text,
+                    "words": words
+                })
             
             return {
-                "text": result["text"],
-                "language": result["language"],
-                "duration": max([seg["end"] for seg in segments]) if segments else 0,
+                "text": transcript.text,
+                "language": transcript.language if hasattr(transcript, 'language') else "en",
+                "duration": transcript.duration if hasattr(transcript, 'duration') else (segments[-1]["end"] if segments else 0),
                 "segments": segments,
                 "words": words
             }
             
         except Exception as e:
-            logger.error(f"Whisper transcription error: {e}")
+            logger.error(f"OpenAI Whisper API error: {e}")
             raise
+    
+    async def _compress_audio(self, audio_path: str) -> str:
+        """
+        Compress audio file to reduce size for API upload.
+        
+        Args:
+            audio_path: Path to original audio file
+            
+        Returns:
+            Path to compressed audio file
+        """
+        import subprocess
+        
+        # Create compressed filename
+        base_name = os.path.splitext(os.path.basename(audio_path))[0]
+        compressed_path = os.path.join(os.path.dirname(audio_path), f"{base_name}_compressed.mp3")
+        
+        # Use ffmpeg to compress audio to MP3 with lower bitrate
+        # This should significantly reduce file size while maintaining good quality for transcription
+        cmd = [
+            'ffmpeg', '-i', audio_path,
+            '-acodec', 'mp3',
+            '-ab', '64k',  # 64kbps bitrate (good enough for speech)
+            '-ar', '16000',  # 16kHz sample rate (sufficient for speech)
+            '-ac', '1',  # Mono channel
+            '-y',  # Overwrite output file
+            compressed_path
+        ]
+        
+        logger.info(f"Compressing audio with command: {' '.join(cmd)}")
+        
+        # Run compression in subprocess
+        loop = asyncio.get_event_loop()
+        await loop.run_in_executor(None, lambda: subprocess.run(cmd, check=True, capture_output=True))
+        
+        compressed_size = os.path.getsize(compressed_path)
+        logger.info(f"Compressed audio from {os.path.getsize(audio_path) / 1024 / 1024:.1f}MB to {compressed_size / 1024 / 1024:.1f}MB")
+        
+        return compressed_path
     
     async def _store_transcript(self, video_id: int, result: Dict[str, Any]):
         """
