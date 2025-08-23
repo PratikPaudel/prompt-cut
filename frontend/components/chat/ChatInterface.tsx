@@ -30,7 +30,7 @@ export const ChatInterface: React.FC = () => {
 
   // Add a global test function for debugging
   useEffect(() => {
-    (window as any).testSemanticSearch = async (query: string = 'technology') => {
+    (window as unknown as Record<string, unknown>).testSemanticSearch = async (query: string = 'technology') => {
       console.log('🧪 Testing semantic search with query:', query);
       console.log('🧪 Current video:', currentVideo);
 
@@ -161,7 +161,7 @@ export const ChatInterface: React.FC = () => {
           <button
             type="submit"
             disabled={!currentVideo || !input.trim() || isProcessingCommand}
-            onClick={async (e) => {
+            onClick={async () => {
               console.log('🔘 BUTTON CLICKED!');
               console.log('🔘 Button disabled?', !currentVideo || !input.trim() || isProcessingCommand);
               console.log('🔘 currentVideo exists?', !!currentVideo);
@@ -292,7 +292,7 @@ const MessageBubble: React.FC<{ message: ChatMessage }> = ({ message }) => {
               </button>
             </div>
             <div className="text-xs text-gray-400 text-center">
-              Found {(compilationData as { results?: Array<unknown> })?.results?.length || 0} segments for "{(compilationData as { query?: string })?.query}"
+              Found {(compilationData as { results?: Array<unknown> })?.results?.length || 0} segments for &quot;{(compilationData as { query?: string })?.query}&quot;
             </div>
           </div>
         )}
@@ -387,7 +387,7 @@ const MessageBubble: React.FC<{ message: ChatMessage }> = ({ message }) => {
                   🎬 Highlight Reel Ready
                 </div>
                 <div className="text-xs text-purple-200">
-                  Query: "{(compilationData as { query?: string })?.query}" •
+                  Query: &quot;{(compilationData as { query?: string })?.query}&quot; •
                   {(compilationData as { compilation_info?: { total_segments?: number; total_duration?: number } })?.compilation_info?.total_segments} segments •
                   {Math.round((compilationData as { compilation_info?: { total_segments?: number; total_duration?: number } })?.compilation_info?.total_duration || 0)}s total
                 </div>

@@ -23,7 +23,7 @@ import toast from 'react-hot-toast';
 
 export default function Home() {
   const { currentVideo, isPlaying, currentTime, duration, play, pause, seekTo, setCurrentVideo } = useVideoStore();
-  const { messages, addMessage, isProcessingCommand, setProcessingCommand } = useChatStore();
+  const { messages, addMessage, isProcessingCommand } = useChatStore();
   const { processCommand, isSearching, isCreatingCompilation } = useChat();
   const [prompt, setPrompt] = useState('');
   const [isDragging, setIsDragging] = useState(false);
@@ -91,9 +91,10 @@ export default function Home() {
       console.log('🚀 Calling processCommand from useChat hook...');
       await processCommand(userPrompt);
       console.log('🚀 processCommand completed successfully');
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error('🚀 processCommand failed:', error);
-      toast.error(error.message || 'Failed to process command. Please try again.');
+      const errorMessage = error instanceof Error ? error.message : 'Failed to process command. Please try again.';
+      toast.error(errorMessage);
     }
   };
 
