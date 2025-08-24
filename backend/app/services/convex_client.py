@@ -2,7 +2,8 @@ import aiohttp
 import asyncio
 import json
 import logging
-from typing import Dict, Any, List, Optional
+import os
+from typing import Dict, Any, List, Optional, BinaryIO
 from datetime import datetime
 
 from app.config import settings
@@ -210,6 +211,102 @@ class ConvexClient:
     async def get_recent_compilations(self, limit: int = 20) -> List[Dict[str, Any]]:
         """Get recent compilations for history."""
         return await self._call_function("compilations:getRecent", {"limit": limit})
+
+    # File Storage Functions
+    async def upload_file(self, file_path: str, compilation_id: str = None, video_id: str = None) -> Dict[str, Any]:
+        """
+        Upload a file to Convex storage.
+        
+        Args:
+            file_path: Path to the file to upload
+            compilation_id: Optional compilation ID to associate with the file
+            video_id: Optional video ID to associate with the file
+        
+        Returns:
+            Dict with file ID and storage URL
+        """
+        try:
+            # Check if file exists
+            if not os.path.exists(file_path):
+                raise FileNotFoundError(f"File not found: {file_path}")
+            
+            # Get file info
+            file_size = os.path.getsize(file_path)
+            file_name = os.path.basename(file_path)
+            file_type = "video/mp4" if file_name.endswith('.mp4') else "application/octet-stream"
+            
+            logger.info(f"📤 Uploading file to Convex storage: {file_name} ({file_size / (1024*1024):.1f} MB)")
+            
+            # Step 1: Generate upload URL
+            upload_url_response = await self._call_function("storage:generateUploadUrl")
+            upload_url = upload_url_response.get("uploadUrl")
+            
+            if not upload_url:
+                raise Exception("Failed to generate upload URL")
+            
+            logger.info(f"   Generated upload URL")
+            
+            # Step 2: Upload file to the URL
+            session = await self._get_session()
+            with open(file_path, 'rb') as file:
+                file_data = file.read()
+                
+                # Upload the file
+                async with session.post(
+                    upload_url, 
+                    data=file_data,
+                    headers={"Content-Type": file_type}
+                ) as response:
+                    if response.status != 200:
+                        error_text = await response.text()
+                        raise Exception(f"Failed to upload file: {error_text}")
+                    
+                    upload_response = await response.json()
+                    storage_id = upload_response.get("storageId")
+                    
+                    if not storage_id:
+                        raise Exception("No storage ID returned from upload")
+                    
+                    logger.info(f"   File uploaded successfully, storage ID: {storage_id}")
+            
+            # Step 3: Store file metadata in database
+            file_metadata = {
+                "storageId": storage_id,
+                "fileName": file_name,
+                "fileType": file_type,
+                "fileSize": file_size,
+            }
+            
+            if compilation_id:
+                file_metadata["compilationId"] = compilation_id
+            if video_id:
+                file_metadata["videoId"] = video_id
+            
+            file_record = await self._call_function("storage:storeFile", file_metadata)
+            file_id = file_record.get("fileId")
+            
+            logger.info(f"✅ File stored in Convex with ID: {file_id}")
+            
+            # Get the public URL
+            url_response = await self._call_function("storage:getFileUrl", {"storageId": storage_id})
+            public_url = url_response.get("url")
+            
+            return {
+                "fileId": file_id,
+                "storageId": storage_id,
+                "url": public_url,
+                "fileName": file_name,
+                "fileSize": file_size
+            }
+            
+        except Exception as e:
+            logger.error(f"❌ Failed to upload file to Convex: {e}")
+            raise
+    
+    async def get_file_url(self, storage_id: str) -> str:
+        """Get the public URL for a stored file."""
+        response = await self._call_function("storage:getFileUrl", {"storageId": storage_id})
+        return response.get("url")
 
 
 # Global Convex client instance

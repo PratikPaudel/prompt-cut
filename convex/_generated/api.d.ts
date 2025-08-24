@@ -16,6 +16,7 @@ import type {
 import type * as compilations from "../compilations.js";
 import type * as embeddings from "../embeddings.js";
 import type * as http from "../http.js";
+import type * as storage from "../storage.js";
 import type * as transcripts from "../transcripts.js";
 import type * as videos from "../videos.js";
 
@@ -31,6 +32,7 @@ declare const fullApi: ApiFromModules<{
   compilations: typeof compilations;
   embeddings: typeof embeddings;
   http: typeof http;
+  storage: typeof storage;
   transcripts: typeof transcripts;
   videos: typeof videos;
 }>;

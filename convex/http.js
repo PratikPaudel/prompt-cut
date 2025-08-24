@@ -154,6 +154,108 @@ http.route({
     }),
 });
 
+// Compilation endpoints
+http.route({
+    path: "/api/compilations:create",
+    method: "POST",
+    handler: httpAction(async (ctx, request) => {
+        const args = await request.json();
+        const compilationId = await ctx.runMutation(internal.compilations.createInternal, args);
+        return new Response(JSON.stringify(compilationId), {
+            headers: { "Content-Type": "application/json" },
+        });
+    }),
+});
+
+http.route({
+    path: "/api/compilations:get",
+    method: "POST",
+    handler: httpAction(async (ctx, request) => {
+        const { compilationId } = await request.json();
+        const compilation = await ctx.runQuery(internal.compilations.getInternal, {
+            compilationId,
+        });
+        return new Response(JSON.stringify(compilation), {
+            headers: { "Content-Type": "application/json" },
+        });
+    }),
+});
+
+http.route({
+    path: "/api/compilations:list",
+    method: "POST",
+    handler: httpAction(async (ctx, request) => {
+        const compilations = await ctx.runQuery(internal.compilations.listInternal);
+        return new Response(JSON.stringify(compilations), {
+            headers: { "Content-Type": "application/json" },
+        });
+    }),
+});
+
+http.route({
+    path: "/api/compilations:listByVideo",
+    method: "POST",
+    handler: httpAction(async (ctx, request) => {
+        const { videoId } = await request.json();
+        const compilations = await ctx.runQuery(internal.compilations.listByVideoInternal, {
+            videoId,
+        });
+        return new Response(JSON.stringify(compilations), {
+            headers: { "Content-Type": "application/json" },
+        });
+    }),
+});
+
+http.route({
+    path: "/api/compilations:getRecent",
+    method: "POST",
+    handler: httpAction(async (ctx, request) => {
+        const { limit } = await request.json();
+        const compilations = await ctx.runQuery(internal.compilations.getRecentInternal, {
+            limit,
+        });
+        return new Response(JSON.stringify(compilations), {
+            headers: { "Content-Type": "application/json" },
+        });
+    }),
+});
+
+// Storage endpoints
+http.route({
+    path: "/api/storage:generateUploadUrl",
+    method: "POST",
+    handler: httpAction(async (ctx, request) => {
+        const uploadUrl = await ctx.runMutation(internal.storage.generateUploadUrlInternal);
+        return new Response(JSON.stringify({ uploadUrl }), {
+            headers: { "Content-Type": "application/json" },
+        });
+    }),
+});
+
+http.route({
+    path: "/api/storage:storeFile",
+    method: "POST",
+    handler: httpAction(async (ctx, request) => {
+        const args = await request.json();
+        const fileId = await ctx.runMutation(internal.storage.storeFileInternal, args);
+        return new Response(JSON.stringify({ fileId }), {
+            headers: { "Content-Type": "application/json" },
+        });
+    }),
+});
+
+http.route({
+    path: "/api/storage:getFileUrl",
+    method: "POST",
+    handler: httpAction(async (ctx, request) => {
+        const { storageId } = await request.json();
+        const url = await ctx.runQuery(internal.storage.getFileUrlInternal, { storageId });
+        return new Response(JSON.stringify({ url }), {
+            headers: { "Content-Type": "application/json" },
+        });
+    }),
+});
+
 // Test endpoints
 http.route({
     path: "/api/test:ping",

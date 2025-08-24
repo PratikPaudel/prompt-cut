@@ -460,6 +460,30 @@ class VideoCutter:
                     logger.warning(f"Error getting Convex video ID: {e}")
                     convex_video_id = original_video_id  # Fallback
                 
+                # Upload the compilation video to Convex storage first
+                storage_id = None
+                try:
+                    logger.info(f"☁️ Uploading compilation video to Convex storage...")
+                    file_upload_result = await convex_client.upload_file(
+                        file_path=compilation_path,
+                        video_id=convex_video_id
+                    )
+                    
+                    storage_id = file_upload_result['storageId']
+                    result_info['convex_storage_id'] = storage_id
+                    result_info['convex_file_id'] = file_upload_result['fileId']
+                    result_info['convex_storage_url'] = file_upload_result['url']
+                    
+                    logger.info(f"✅ Compilation video uploaded to Convex storage")
+                    logger.info(f"   Storage ID: {storage_id}")
+                    logger.info(f"   Public URL: {file_upload_result['url']}")
+                    
+                except Exception as e:
+                    logger.error(f"⚠️ Failed to upload compilation to Convex storage: {e}")
+                    # Continue without failing - the local file is still available
+                    logger.error(f"   The compilation is still available locally at: {compilation_path}")
+                
+                # Create compilation record with storage ID if available
                 compilation_data = {
                     "originalVideoId": convex_video_id,
                     "query": query,
@@ -478,6 +502,10 @@ class VideoCutter:
                         } for s in segments
                     ]
                 }
+                
+                # Add storage ID if upload was successful
+                if storage_id:
+                    compilation_data["storageId"] = storage_id
                 
                 compilation_id = await convex_client.create_compilation(compilation_data)
                 result_info['convex_compilation_id'] = compilation_id

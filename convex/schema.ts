@@ -45,6 +45,7 @@ export default defineSchema({
         totalSegments: v.number(),
         averageSimilarity: v.number(),
         createdAt: v.number(),
+        storageId: v.optional(v.string()),
         segments: v.array(v.object({
             startTime: v.number(),
             endTime: v.number(),
@@ -53,4 +54,17 @@ export default defineSchema({
         }))
     }).index("by_original_video", ["originalVideoId"])
         .index("by_created_at", ["createdAt"]),
+
+    files: defineTable({
+        storageId: v.string(),
+        fileName: v.string(),
+        fileType: v.string(),
+        fileSize: v.number(),
+        videoId: v.optional(v.id("videos")),
+        compilationId: v.optional(v.id("compilations")),
+        metadata: v.optional(v.any()),
+        uploadedAt: v.number(),
+    }).index("by_compilation", ["compilationId"])
+        .index("by_video", ["videoId"])
+        .index("by_upload_date", ["uploadedAt"]),
 });
