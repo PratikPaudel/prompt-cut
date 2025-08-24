@@ -8,7 +8,7 @@ An AI-powered video editing application that allows you to edit videos using nat
 - **Automatic Transcription**: Whisper-powered speech-to-text with word-level timestamps
 - **Smart Video Editing**: Cut, trim, add captions, and remove filler words
 - **Platform-Optimized Export**: Export videos for TikTok, YouTube, LinkedIn, and more
-- **Real-time Collaboration**: Work on videos with your team in real-time
+- **Real-time Collaboration**: Work on videos with your team in real-time (future feature)
 - **Modern UI**: Beautiful, responsive interface built with React and Tailwind CSS
 
 ## Tech Stack
